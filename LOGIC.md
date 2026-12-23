@@ -1,5 +1,7 @@
 # Acquisition and playback decision
 
+The [0.2 insert](PROTOTYPE.md) now measures playback directly. The original file workflow follows.
+
 Use a dry, aligned WAV for the first repair build. Retain the supplied
 project start frame, project rate and exact requested duration separately.
 Require confirmation of the range when a bounce includes an extra tail.

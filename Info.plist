@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>local.sessiondrummer.StemFix</string>
   <key>CFBundleName</key><string>Stem Fix</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
-  <key>CFBundleVersion</key><string>8</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>AudioComponents</key>
   <array>
     <dict>
@@ -17,7 +17,7 @@
       <key>type</key><string>aufx</string>
       <key>subtype</key><string>StFx</string>
       <key>manufacturer</key><string>SeDr</string>
-      <key>version</key><integer>256</integer>
+      <key>version</key><integer>512</integer>
       <key>sandboxSafe</key><true/>
     </dict>
   </array>

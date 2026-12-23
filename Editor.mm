@@ -57,7 +57,7 @@ NSString *notes(const sf::Map& m,int i) {
     NSButton *loadButton,*exportButton,*referenceButton,*undoButton,*matchButton,*copyButton;
     NSSegmentedControl *mode;
     NSSlider *strength;
-    NSTextField *offset;
+    bool tracking, listening;
 }
 - (BOOL)isFlipped { return YES; }
 - (NSButton*)button:(NSString*)title x:(int)x y:(int)y w:(int)width action:(SEL)action {
@@ -75,12 +75,16 @@ NSString *notes(const sf::Map& m,int i) {
     if(unit){
         UInt32 bytes=sizeof(config);
         if(AudioUnitGetProperty(unit,sf::settingsID,0,0,&config,&bytes))config={};
-        if(config.map.count)status=@"Restored analysis • reopen source for WAV export";
+        status=config.map.count?@"Restored track analysis • replay with Repair to audition.":@"Ready   •   Position Logic at the start of the passage and turn Cycle off.";
     }
     selected=config.map.ref; first=std::max(0,selected-3);
     loadButton=[self button:@"Open stem…" x:590 y:16 w:120 action:@selector(open:)];
     exportButton=[self button:@"Export WAV…" x:710 y:16 w:130 action:@selector(save:)];
-    exportButton.bezelColor=color(0x127263);
+    if(unit){
+        loadButton.action=exportButton.action=@selector(trackAction:);
+        loadButton.bezelColor=color(0x127263);
+        exportButton.title=@"Cancel";
+    } else exportButton.bezelColor=color(0x127263);
     referenceButton=[self button:@"Use as reference" x:20 y:251 w:150 action:@selector(reference:)];
     undoButton=[self button:@"Undo" x:172 y:251 w:70 action:@selector(undo:)];
     copyButton=[self button:@"Copy report" x:246 y:251 w:115 action:@selector(copyReport:)];
@@ -98,11 +102,8 @@ NSString *notes(const sf::Map& m,int i) {
         matchButton.frame=NSMakeRect(475,562,122,28);
         matchButton.state=config.mode>=2?NSControlStateValueOn:NSControlStateValueOff;
         [self addSubview:matchButton];
-        offset=[NSTextField textFieldWithString:[NSString stringWithFormat:@"%.3f",config.map.offset]];
-        offset.frame=NSMakeRect(731,561,99,26);offset.delegate=self;
-        [self addSubview:offset];
-    }
-    [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    } else [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    if(unit)[self pollTrack];
     [self updateControls];return self;
 }
 - (void)viewDidMoveToWindow {
@@ -114,6 +115,7 @@ NSString *notes(const sf::Map& m,int i) {
             SFPane *v=weak;
             if(!v){[t invalidate];return;}
             if(v->unit) {
+                [v pollTrack];
                 UInt32 size=sizeof(double);
                 AudioUnitGetProperty(v->unit,sf::positionID,0,0,&v->position,&size);
             }
@@ -122,18 +124,74 @@ NSString *notes(const sf::Map& m,int i) {
     }
 }
 - (void)dealloc { [timer invalidate];if(active)active->cancel=true; }
+- (BOOL)sendCommand:(sf::Command)command {
+    return !AudioUnitSetProperty(unit,sf::commandID,0,0,&command,sizeof(command));
+}
+- (void)pollTrack {
+    sf::Progress p;
+    UInt32 bytes=sizeof(p);
+    if(AudioUnitGetProperty(unit,sf::progressID,0,0,&p,&bytes))return;
+    if(p.stage==sf::Idle && !tracking)return;
+    tracking=p.stage==sf::Armed||p.stage==sf::Listening;
+    switch(p.stage) {
+        case sf::Armed:
+            status=@"Armed   •   Press Play in Logic. Keep Cycle off and play through without seeking.";
+            break;
+        case sf::Listening:
+            status=[NSString stringWithFormat:@"Listening   •   %@ captured    /    Stop in Logic or click Finish to review.",clockText(p.milliseconds*.001)];
+            break;
+        case sf::Complete:{
+            sf::Map result;
+            bytes=sizeof(result);
+            if(AudioUnitGetProperty(unit,sf::resultID,0,0,&result,&bytes)||!result.valid()){
+                status=@"Could not read the pass. Try again.";break;
+            }
+            bool audible=false;
+            for(int i=0;i<result.count;i++)audible|=result.stats[i].peak>.0001f;
+            if(!audible){status=@"No signal captured. Check the track and try again.";break;}
+            config.map=result; config.mode=0; undoable=false;
+            mode.selectedSegment=0;matchButton.state=NSControlStateValueOff;
+            selected=result.ref;first=selected;[self scroll:-3];
+            status=[NSString stringWithFormat:@"Captured %@   •   %@   •   Replay with Repair to audition.",
+                clockText(result.seconds),result.stats[result.ref].usable()?@"Analysis ready":@"Too few matching hits for gain repair"];
+            [self publish];
+            break;
+        }
+        case sf::Interrupted:
+            status=@"Timeline jumped. Turn Cycle off and analyse one uninterrupted pass.";
+            [self sendCommand:sf::Cancel];break;
+        case sf::NoClock:
+            status=@"No project position from the host. Check Logic playback and try again.";
+            [self sendCommand:sf::Cancel];break;
+        case sf::Idle:status=@"Analysis cancelled.";break;
+    }
+    listening=p.stage==sf::Listening;
+    [self updateControls];
+}
+- (void)trackAction:(id)sender {
+    if(!unit)return;
+    sf::Command command=sender==exportButton?sf::Cancel:(tracking?sf::Finish:sf::Arm);
+    if(![self sendCommand:command]){
+        status=@"Could not start or finish the pass. Check the project sample rate.";self.needsDisplay=YES;return;
+    }
+    [self pollTrack];
+}
 - (void)updateControls {
-    bool ready=config.map.count&&!active;
-    strength.enabled=mode.enabled=matchButton.enabled=offset.enabled=copyButton.enabled=ready;
+    bool ready=config.map.count&&!active&&!tracking;
+    strength.enabled=mode.enabled=matchButton.enabled=copyButton.enabled=ready;
     exportButton.enabled=ready&&source;
     referenceButton.enabled=ready&&config.map.stats[selected].usable()&&selected!=config.map.ref;
     undoButton.enabled=ready&&undoable;
-    loadButton.title=active?@"Cancel":@"Open stem…";
+    if(unit){
+        loadButton.title=tracking?(listening?@"Finish":@"Armed…"):@"Analyse track";
+        loadButton.enabled=!tracking||listening;
+        exportButton.enabled=tracking;
+    }else loadButton.title=active?@"Cancel":@"Open stem…";
     self.needsDisplay=YES;
 }
 - (void)publish {
     if(unit&&AudioUnitSetProperty(unit,sf::settingsID,0,0,&config,sizeof(config)))
-        status=@"Host rejected settings • use Export WAV";
+        status=@"Host rejected settings • try reopening the insert";
     [self updateControls];
 }
 - (void)change:(id)sender {
@@ -143,12 +201,6 @@ NSString *notes(const sf::Map& m,int i) {
     if(unit)config.mode=int(mode.selectedSegment)+(matchButton.state==NSControlStateValueOn?2:0);
     [self publish];
 }
-- (void)controlTextDidEndEditing:(NSNotification*)notification {
-    double seconds=offset.doubleValue;
-    if(std::abs(seconds)<=86400){previous=config;undoable=true;config.map.offset=seconds;}
-    offset.stringValue=[NSString stringWithFormat:@"%.3f",config.map.offset];
-    [self publish];
-}
 - (void)reference:(id)sender {
     previous=config;undoable=true;
     config.map.select(selected);[self publish];
@@ -156,7 +208,6 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)undo:(id)sender {
     config=previous;undoable=false;strength.floatValue=config.amount;
     mode.selectedSegment=config.mode%2;matchButton.state=config.mode>=2?NSControlStateValueOn:NSControlStateValueOff;
-    offset.stringValue=[NSString stringWithFormat:@"%.3f",config.map.offset];
     [self publish];
 }
 - (void)scroll:(int)step {
@@ -167,7 +218,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)back:(id)sender { [self scroll:-7]; }
 - (void)mouseDown:(NSEvent*)e {
     NSPoint pt=[self convertPoint:e.locationInWindow fromView:nil];
-    if(!config.map.count||active)return;
+    if(!config.map.count||active||tracking)return;
     if(NSPointInRect(pt,NSMakeRect(30,89,800,134))){
         selected=std::min(config.map.count-1,int((pt.x-30)/800*config.map.seconds/sf::span));
         first=selected;[self scroll:-3];
@@ -176,11 +227,11 @@ NSString *notes(const sf::Map& m,int i) {
     [self updateControls];
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return active?NSDragOperationNone:NSDragOperationCopy;
+    return (unit||active)?NSDragOperationNone:NSDragOperationCopy;
 }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSURL *url=[NSURL URLFromPasteboard:sender.draggingPasteboard];
-    if(!url.isFileURL||active)return NO;
+    if(unit||!url.isFileURL||active)return NO;
     [self loadStem:url];return YES;
 }
 - (void)open:(id)sender {
@@ -235,7 +286,7 @@ NSString *notes(const sf::Map& m,int i) {
                     v->config=job->result;v->source=url;v->sourceDate=stamp;
                     v->length=job->length;v->rate=job->rate;
                     v->config.mode=0;v->mode.selectedSegment=0;v->matchButton.state=NSControlStateValueOff;
-                    v->offset.stringValue=@"0.000";v->undoable=false;
+                    v->undoable=false;
                     v->selected=v->config.map.ref;v->first=v->selected;[v scroll:-3];
                     v->status=url.lastPathComponent;
                     [v publish];
@@ -248,6 +299,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)copyReport:(id)sender {
     auto& m=config.map;
     NSMutableString *s=[NSMutableString stringWithFormat:@"Stem Fix • Reference %@ • %.0f%% strength\nStart\tRMS dBFS\tKick-like\tSnare-like\tSide dB\tCorrelation\tGain dB\tReview\n",clockText(m.ref*8),100*config.amount];
+    if(unit)[s insertString:[NSString stringWithFormat:@"Project start of captured pass: %.3f s. Times below are relative.\n",m.offset] atIndex:0];
     for(int i=0;i<m.count;i++){
         auto& z=m.stats[i];
         [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,notes(m,i)];
@@ -267,9 +319,14 @@ NSString *notes(const sf::Map& m,int i) {
     NSString *line=active?[NSString stringWithFormat:@"%@   %d%%",status,active->progress.load()]:status;
     [line drawInRect:NSMakeRect(24,52,804,19) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:color(muted)}];
     box(20,82,820,161,0x192333,9);
-    if(!m.count){
+    if(unit && (tracking||!m.count)){
+        label(tracking?(listening?@"Listening to this track":@"Waiting for playback"):@"Analyse this track",322,125,20,pale,true);
+        label(tracking?@"Play one continuous pass. Stop in Logic or click Finish.":@"Click Analyse track, then press Play in Logic.",260,165,14);
+    }else if(!m.count){
         label(@"Analyse a drum stem",320,128,20,pale,true);
         label(@"Drop audio here or choose Open stem to get started.",258,165,14);
+    }
+    if(!m.count||tracking){
         label(@"What the scan looks for",28,316,17,pale,true);
         label(@"01     Level drift",28,362,14,mint,true);
         label(@"Compare similar kick and snare attacks in eight-second sections.",210,362,14,pale);
@@ -327,10 +384,11 @@ NSString *notes(const sf::Map& m,int i) {
     label([NSString stringWithFormat:@"LEVEL REPAIR     %.0f%%",100*config.amount],26,542,12,mint,true);
     if(unit){
         label(@"AUDITION",280,542,11);
-        label(@"STEM START  /  SEC",704,542,11);
+        label(@"CAPTURE START",731,542,11);
+        label(m.count?[NSString stringWithFormat:@"%.3f s",m.offset]:@"Automatic",731,567,12,mint);
         label(position<0?@"Waiting for host":[NSString stringWithFormat:@"Host  %@",clockText(position)],603,567,12,position<0?amber:muted);
     }else label(@"Click a section, then choose Use as reference. Only rows with enough hits qualify.",271,560,13,pale);
-    label(@"Export writes the proposed gain only, independent of audition.   •   32-bit float WAV   •   Source preserved",26,598,12);
+    label(unit?@"Times are relative to the captured pass.   •   Select Repair and turn Match level off before bouncing in Logic.":@"Export writes the proposed gain only, independent of audition.   •   32-bit float WAV   •   Source preserved",26,598,12);
 }
 @end
 
@@ -342,7 +400,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
     SFPane *pane=[[SFPane alloc] initWithUnit:nullptr];
     self.window=[[NSWindow alloc] initWithContentRect:pane.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.1";
+    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.2";
     [self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activate];
     if(NSProcessInfo.processInfo.arguments.count==2) {
         NSString *file=NSProcessInfo.processInfo.arguments.lastObject;

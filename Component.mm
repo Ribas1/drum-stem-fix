@@ -1,5 +1,5 @@
 #import <Cocoa/Cocoa.h>
-#include "Interface.hpp"
+#include "TrackCapture.hpp"
 #include <atomic>
 #include <mutex>
 #include <new>
@@ -10,6 +10,7 @@
 namespace {
 struct Unit {
     AudioComponentPlugInInterface interface{open, close, lookup, nullptr};
+    sf::TrackCapture track;
     HostCallbackInfo host{};
     AURenderCallbackStruct pull{};
     AudioUnitConnection connection{};
@@ -115,6 +116,9 @@ struct Unit {
             case kAudioUnitProperty_CocoaUI:return prop(sizeof(AudioUnitCocoaViewInfo));
             case kAudioUnitProperty_Latency:case kAudioUnitProperty_TailTime:
             case sf::positionID:return prop(sizeof(double));
+            case sf::commandID:return prop(sizeof(sf::Command),true);
+            case sf::progressID:return prop(sizeof(sf::Progress));
+            case sf::resultID:return prop(sizeof(sf::Map));
             case sf::settingsID:return prop(sizeof(sf::Settings),true);
             default:return kAudioUnitErr_InvalidProperty;
         }
@@ -153,6 +157,14 @@ struct Unit {
             case sf::settingsID:{
                 std::lock_guard lock(u->writer);
                 std::memcpy(data,&u->slots[u->current],bytes);break;
+            }
+            case sf::progressID:put(u->track.progress());break;
+            case sf::commandID:put(UInt32(0));break;
+            case sf::resultID:{
+                sf::Map m;
+                auto err=u->track.result(m);
+                if(!err)std::memcpy(data,&m,sizeof(m));
+                return err;
             }
             case sf::positionID:put(u->position.load());break;
             default:put(0.);
@@ -216,6 +228,7 @@ struct Unit {
                 auto name=(CFStringRef)CFDictionaryGetValue(d,CFSTR("name"));
                 return name?u->renamePreset(name):noErr;
             }
+            case sf::commandID:return u->track.command(*(const sf::Command*)data,u->rate);
             case sf::settingsID:return u->publish(data);
             default:return kAudioUnitErr_InvalidProperty;
         }
@@ -243,9 +256,11 @@ struct Unit {
         OSStatus ok=-1;
         if(h.transportStateProc2)ok=h.transportStateProc2(h.hostUserData,&playing,nullptr,nullptr,&pos,nullptr,nullptr,nullptr);
         else if(h.transportStateProc)ok=h.transportStateProc(h.hostUserData,&playing,nullptr,&pos,nullptr,nullptr,nullptr);
-        if(ok||!std::isfinite(pos)){u->position=-1;return noErr;}
-        u->position=pos/u->rate;
-        if(u->bypass)return noErr;
+        bool valid=!ok && std::isfinite(pos);
+        u->position=valid?pos/u->rate:-1;
+        if(u->track.feed(valid,playing,pos,u->rate,n,(const float*)io->mBuffers[0].mData,
+                         (const float*)io->mBuffers[1].mData))return noErr;
+        if(!valid||u->bypass)return noErr;
         int idx=u->current;
         u->reading=idx;
         if(idx==u->current) {

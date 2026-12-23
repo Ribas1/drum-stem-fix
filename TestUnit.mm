@@ -1,14 +1,32 @@
+#include "TrackCapture.hpp"
 #include "AudioFile.hpp"
 #include <cassert>
 #include <dlfcn.h>
 #include <cstdio>
 
-OSStatus pull(void*,AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,UInt32 n,AudioBufferList* b){
+struct Clock { double position; bool playing=true; };
+struct Drums {
+    int rate,frame=0;
+    float sample(int i) const {
+        double t=(i%(rate/2))/double(rate);
+        return .45*sin((i%rate<rate/2?65:190)*t*6.283185307)*exp(-t*24)*(i<8*rate?1:pow(10.,-.1));
+    }
+};
+OSStatus pull(void* ctx,AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,UInt32 n,AudioBufferList* b){
+    if(ctx){
+        auto& drums=*(Drums*)ctx;
+        for(unsigned i=0;i<n;i++){
+            float v=drums.sample(drums.frame++);
+            ((float*)b->mBuffers[0].mData)[i]=v;
+            ((float*)b->mBuffers[1].mData)[i]=v*.8f;
+        }
+        return 0;
+    }
     for(int c=0;c<2;c++) std::fill_n((float*)b->mBuffers[c].mData,n,c?-.25f:.5f);
     return 0;
 }
 OSStatus clockProc(void *ptr,Boolean *play,Boolean*,double* pos,Boolean*,double*,double*){
-    *play=true; *pos=*(double*)ptr;return 0;
+    *play=((Clock*)ptr)->playing; *pos=((Clock*)ptr)->position;return 0;
 }
 void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,double rate,UInt32 n) {
     auto u=factory(&d);
@@ -34,20 +52,20 @@ void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,
     CFRelease(view.mCocoaAUViewClass[0]);
     set(kAudioUnitProperty_SampleRate,rate,1);
     set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{pull,nullptr},1);
-    double position=12*rate;
+    Clock host{12*rate};auto& position=host.position;
     HostCallbackInfo h{};
-    h.hostUserData=&position; h.transportStateProc=clockProc;
+    h.hostUserData=&host; h.transportStateProc=clockProc;
     set(kAudioUnitProperty_HostCallbacks,h);
     assert(!call(kAudioUnitInitializeSelect));
     sf::Settings st{};
     st.map.count=2;st.map.seconds=16;st.map.gain[1]=-2;st.mode=1;st.amount=1;
-    auto render=[&](float g){
+    auto render=[&](float g,Drums* drums=nullptr){
         AudioTimeStamp ts{};ts.mFlags=kAudioTimeStampSampleTimeValid;ts.mSampleTime=position;
         struct {UInt32 num;AudioBuffer buffers[2];} b{2,{}};
         AudioUnitRenderActionFlags flags=0;
         assert(!call(kAudioUnitRenderSelect,&flags,(const AudioTimeStamp*)&ts,UInt32(0),n,(AudioBufferList*)&b));
         for(int c=0;c<2;c++)for(unsigned i=0;i<n;i++)
-            assert(fabs(((float*)b.buffers[c].mData)[i]-(c?-.25f:.5f)*g)<.00001);
+            assert(fabs(((float*)b.buffers[c].mData)[i]-(drums?drums->sample(drums->frame-int(n)+i)*(c?.8f:1.f):(c?-.25f:.5f)*g))<.00001);
     };
     render(1); set(sf::settingsID,st);render(pow(10.,-.1));
     st.map.offset=12;set(sf::settingsID,st);render(1);
@@ -62,8 +80,38 @@ void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,
     set(kAudioUnitProperty_BypassEffect,UInt32(1));render(1);
     set(kAudioUnitProperty_BypassEffect,UInt32(0));position=0;render(1);
     position=12*rate;set(kAudioUnitProperty_HostCallbacks,HostCallbackInfo{});render(1);
+    auto progress=[&](){ sf::Progress p;get(sf::progressID,p);return p; };
+    set(sf::commandID,sf::Arm);render(1);assert(progress().stage==sf::NoClock);
+    set(kAudioUnitProperty_HostCallbacks,h);
+    set(sf::commandID,sf::Arm);render(1);position-=n;render(1);
+    assert(progress().stage==sf::Interrupted);
+    set(sf::commandID,sf::Arm);render(1);set(sf::commandID,sf::Cancel);
+    assert(progress().stage==sf::Idle);
+    position=3.25*rate;host.playing=false;
+    set(sf::commandID,sf::Arm);render(1);assert(progress().stage==sf::Armed);
+    Drums drums{int(rate)};
+    set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{pull,&drums},1);
+    host.playing=true;
+    UInt32 block=n;
+    while(drums.frame<16*rate){
+        n=std::min(block,UInt32(16*rate-drums.frame));
+        render(1,&drums);position+=n;
+    }
+    n=block;
+    assert(progress().stage==sf::Listening && progress().milliseconds==16000);
+    set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{pull,nullptr},1);
+    if(block==128)set(sf::commandID,sf::Finish);
+    else {host.playing=false;render(1);}
+    assert(progress().stage==sf::Complete);
+    get(sf::resultID,st.map);
+    assert(st.map.offset==3.25 && st.map.count==2 && st.map.seconds==16);
+    st.map.select(0);
+    assert(std::abs(st.map.gain[1]-2)<.01);
+    set(sf::settingsID,st);host.playing=true;
+    position=15.25*rate;render(pow(10.,st.map.gain[1]/20.));
+    position=20*rate;render(1);
     assert(!call(kAudioUnitUninitializeSelect));assert(!u->Close(u));
-    printf("PASS render, state, bypass, seek, missing clock %.0f/%u\n",rate,n);
+    printf("PASS track capture, replay, render, state, bypass, seek, missing clock %.0f/%u\n",rate,n);
 }
 int main(int argc,char** argv) { @autoreleasepool {
     AudioComponentDescription d{'aufx','StFx','SeDr',kAudioComponentFlag_SandboxSafe,0};
@@ -80,6 +128,21 @@ int main(int argc,char** argv) { @autoreleasepool {
         sf::Job job;
         assert(job.process(src));
         auto &m=job.result.map;
+        sf::TrackCapture track;
+        assert(!track.command(sf::Arm,job.rate));
+        AVAudioFile *input=[[AVAudioFile alloc] initForReading:src error:nullptr];
+        auto buf=[[AVAudioPCMBuffer alloc] initWithPCMFormat:input.processingFormat frameCapacity:512];
+        for(int64_t i=0;i<job.length;i+=buf.frameLength){
+            assert([input readIntoBuffer:buf error:nullptr] && buf.frameLength);
+            assert(track.feed(true,true,i+job.rate,job.rate,buf.frameLength,
+                buf.floatChannelData[0],buf.floatChannelData[input.processingFormat.channelCount-1]));
+        }
+        assert(!track.command(sf::Finish,job.rate));
+        sf::Map live;
+        assert(!track.result(live) && live.offset==1 && live.seconds==m.seconds);
+        assert(live.count==m.count && live.ref==m.ref);
+        for(int i=0;i<m.count;i++)assert(live.gain[i]==m.gain[i]);
+        puts("PASS streaming and file repair agree");
         printf("reference %d seconds, %d sections\n",m.ref*8,m.count);
         for(int i=0;i<m.count;i++) {
             auto d=sf::compare(m.stats[i],m.stats[m.ref]);
