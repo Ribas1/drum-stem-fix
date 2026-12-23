@@ -10,16 +10,36 @@ if [[ ! -d "$bundle" ]]; then
 fi
 /usr/bin/codesign --verify --strict "$bundle"
 /bin/mkdir -p "$dest"
-if [[ -e "$target" || -L "$target" ]]; then
-    if ! /usr/bin/diff -qr "$bundle" "$target" >/dev/null; then
-        print "A different version is installed. Move it out of Components first. Nothing was replaced."
-        exit 1
+if [[ -L "$target" ]]; then
+    print "Refusing to replace a symbolic link."
+    exit 1
+fi
+backup=""
+if [[ ! -e "$target" ]] || ! /usr/bin/diff -qr "$bundle" "$target" >/dev/null; then
+    if [[ -e "$target" ]]; then
+        info="$target/Contents/Info.plist"
+        /usr/bin/codesign --verify --strict "$target"
+        if [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$info") != local.sessiondrummer.StemFix ||
+              $(/usr/bin/plutil -extract CFBundleShortVersionString raw "$info") != 0.1.0 ]]; then
+            print "Unknown build. Move it out of Components first."
+            exit 1
+        fi
+        backup=$(/usr/bin/mktemp -d "$PWD/Backup.XXXXXX")
     fi
-else
     stage=$(/usr/bin/mktemp -d "$dest/.stemfix.XXXXXX")
     /usr/bin/ditto "$bundle" "$stage/StemFix.component"
     /usr/bin/codesign --verify --strict "$stage/StemFix.component"
-    /bin/mv -n "$stage/StemFix.component" "$target"
+    if [[ -n "$backup" ]]; then
+        /bin/mv "$target" "$backup/"
+        print "Previous version saved in $backup"
+    fi
+    if ! /bin/mv -n "$stage/StemFix.component" "$target" || [[ -e "$stage/StemFix.component" ]]; then
+        if [[ -n "$backup" && ! -e "$target" ]]; then
+            /bin/mv "$backup/StemFix.component" "$target"
+        fi
+        print "Installation failed."
+        exit 1
+    fi
     /bin/rmdir "$stage"
 fi
 print "Installed $target"

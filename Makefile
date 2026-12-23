@@ -5,7 +5,7 @@ AU := build/StemFix.component
 APP := build/StemFix.app
 BIN := $(AU)/Contents/MacOS/StemFix
 DEST := $(HOME)/Library/Audio/Plug-Ins/Components
-HEADERS := Analysis.hpp Repair.hpp Interface.hpp AudioFile.hpp
+HEADERS := Analysis.hpp Repair.hpp Interface.hpp AudioFile.hpp TrackCapture.hpp
 
 .PHONY: all test install
 all: $(BIN) $(APP)/Contents/MacOS/StemFix
@@ -44,4 +44,4 @@ package: all test
 	ditto $(AU) build/Preview/StemFix.component
 	cp PROTOTYPE.md Install-Stem-Fix.command build/Preview/
 	chmod +x build/Preview/Install-Stem-Fix.command
-	ditto -c -k --keepParent build/Preview build/StemFix-0.1.zip
+	ditto -c -k --keepParent build/Preview build/StemFix-0.2.zip

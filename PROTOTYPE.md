@@ -1,7 +1,7 @@
-# Stem Fix 0.1 · Apple Silicon preview
+# Stem Fix 0.2 · Apple Silicon preview
 
 The same local analysis runs in a stereo AUv2 effect and a standalone Mac app.
-Use a full, unedited drum stem. WAV is the tested format. The file reader
+In Logic, analyse playback directly. For standalone use, open a drum stem. WAV is the tested format. The file reader
 accepts one or two channels and standard rates divisible by 100 from 16 to
 192 kHz, for up to 30 minutes. Use the original PCM file rather than a lossy
 copy with possible encoder padding.
@@ -21,31 +21,31 @@ copy with possible encoder padding.
 
 ## Use the insert
 
-Save your project before restarting Logic. With the component and installer
-in the same folder, double-click Install-Stem-Fix.command. The installer
-copies only the component into the current user's Components folder and
-runs auval. It refuses to overwrite a different build. A validation log
-appears in that same installer folder. To uninstall, close Logic and move
-only StemFix.component out of ~/Library/Audio/Plug-Ins/Components.
+Save your project and quit Logic. Double-click Install-Stem-Fix.command beside
+StemFix.component. The installer backs up a signed Stem Fix 0.1.0 in a Backup
+folder beside the installer, installs the component and runs auval. Keep the
+validation log. To revert, quit Logic, move the new StemFix.component out of
+~/Library/Audio/Plug-Ins/Components and put the backup there.
 
-In a test project, put the original stereo file at the project start and
-choose **Audio FX → Audio Units → Session Drummer → Stem Fix → Stereo**.
-Use the custom editor. Click Open stem and select the same file. The insert
-does not capture audio or read your project. Keep the region untrimmed and
-unstretched. Put the insert first, before any processing or gain changes.
+1. Insert **Audio FX → Audio Units → Session Drummer → Stem Fix → Stereo**
+   on the drum track. Place it first to measure the dry sound. The insert
+   hears everything upstream, including edits and earlier effects.
+2. Disable Cycle, position the playhead at the start of the passage and click
+   **Analyse track**. Press Play in Logic. Let it run continuously, ideally
+   for several eight-second sections. The insert passes the input through
+   unchanged and stores measurements only. The first playing buffer sets the
+   start position. The maximum is 30 minutes.
+3. Stop playback. If the editor still says Listening, click **Finish**.
+   Cancel discards the pass. Looping or seeking during a pass can invalidate
+   it. Check the reference section and select another if needed.
+4. Replay the same passage. Switch from **Original** to **Repair**. Use
+   Match level for comparison and turn it off before bouncing in Logic.
+   Outside the analysed range or without host position the signal stays dry.
+   Times in the report are relative to the captured start.
 
-Start in Original. Verify the host position against the waveform. If the
-file starts later, enter its start in seconds on the host timeline and
-press Return. Switch to Repair, then compare Original and Repair with Match
-level on. Matching estimates whole-file energy and only attenuates the
-louder path. Turn matching off before bouncing. Export WAV always applies
-the proposed correction to the file, independent of audition and offset.
-
-When the host supplies no transport position the effect stays dry. Use
-the standalone workflow if the host blocks the file picker, displays a
-generic UI, fails validation or shows an offset you cannot reconcile.
-The analysis map is stored with plug-in state. Reopen the source to export
-after closing the editor. Reanalyse after editing the region.
+The project stores the analysis with the plug-in settings. Repeat the pass
+after moving or editing regions or changing upstream processing. Use the
+standalone app for file export or if the host cannot provide transport data.
 
 ## Interpret the results
 
