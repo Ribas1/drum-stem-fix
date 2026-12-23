@@ -1,0 +1,15 @@
+build/
+__pycache__/
+*.component/
+*.app/
+*.logicx/
+*.wav
+*.WAV
+*.mp3
+*.mid
+*.aif*
+*.flac
+*.m4a
+*.zip
+.DS_Store
+private/
