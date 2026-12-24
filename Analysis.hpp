@@ -19,11 +19,12 @@ struct Filter {
         double w=6.28318530718*hz/rate, alpha=sin(w)/(2*q);
         a=alpha/(1+alpha); b=2*cos(w)/(1+alpha); c=(alpha-1)/(1+alpha);
     }
-    double process(double input) {
+    double sample(double input) {
         double v=a*input+x;
         x=b*v+y; y=c*v-a*input;
-        return v*v;
+        return v;
     }
+    double process(double input) { double v=sample(input);return v*v; }
 };
 struct Scan {
     int rate, step, count=0;

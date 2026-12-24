@@ -61,7 +61,14 @@ Gain requires both families to move in the same direction, remain within
 limited to 3 dB before strength and uses smooth transitions up to 650 ms.
 Boosts respect measured sample peaks with 1 dB headroom. There is no true
 peak limiter. Check levels if Logic feeds the plug-in a louder signal.
-The prototype leaves tone, width, timing and kit selection alone.
+Tone and Width default to off. Both require a usable neighbouring section
+with a similar shift. Tone adjusts the centre signal at 320 Hz and 3.3 kHz
+by up to 1.5 dB. Width adjusts the side signal by up to 2 dB. The shared
+Strength slider scales all corrections. EQ and M/S badges show proposed
+moves. Copy report includes the signed trims. These are section estimates
+and can affect other instruments and cymbals. Match level approximates the
+level curve only. Check tone and stereo changes by ear, including in mono.
+Timing, bass decay and kit selection are unchanged.
 
 ## Reproduce locally
 

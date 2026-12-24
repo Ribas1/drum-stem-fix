@@ -113,6 +113,60 @@ void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,
     assert(!call(kAudioUnitUninitializeSelect));assert(!u->Close(u));
     printf("PASS track capture, replay, render, state, bypass, seek, missing clock %.0f/%u\n",rate,n);
 }
+struct Source {
+    float *left,*right;
+    static OSStatus read(void* ctx,AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,UInt32 n,AudioBufferList* b){
+        auto& self=*(Source*)ctx;
+        std::copy_n(self.left,n,(float*)b->mBuffers[0].mData);
+        std::copy_n(self.right,n,(float*)b->mBuffers[1].mData);
+        return noErr;
+    }
+};
+void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescription d,NSURL* src,NSURL* dest,sf::Job& job,int trial){
+    auto u=factory(&d);assert(u&&!u->Open(u,reinterpret_cast<AudioUnit>(u)));
+    auto call=[&](SInt16 op, auto... args){
+        auto fn=reinterpret_cast<OSStatus(*)(void*,decltype(args)...)>(u->Lookup(op));
+        assert(fn&&!fn(u,args...));
+    };
+    auto set=[&](UInt32 id,const auto& v,UInt32 scope=0){
+        call(kAudioUnitSetPropertySelect,id,scope,UInt32(0),(const void*)&v,UInt32(sizeof v));
+    };
+    Clock host{0};Source source{};
+    HostCallbackInfo h{};h.hostUserData=&host;h.transportStateProc=clockProc;
+    set(kAudioUnitProperty_SampleRate,job.rate,1);
+    set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{Source::read,&source},1);
+    set(kAudioUnitProperty_HostCallbacks,h);
+    auto s=job.result;s.mode|=1;s.map.offset=trial%2?-.008:3.25;
+    set(sf::settingsID,s);
+    call(kAudioUnitInitializeSelect);
+    auto input=[[AVAudioFile alloc] initForReading:src error:nullptr];
+    auto output=[[AVAudioFile alloc] initForReading:dest error:nullptr];
+    auto a=[[AVAudioPCMBuffer alloc] initWithPCMFormat:input.processingFormat frameCapacity:1024];
+    auto b=[[AVAudioPCMBuffer alloc] initWithPCMFormat:output.processingFormat frameCapacity:1024];
+    unsigned seed=trial+1;
+    double peak=0,error=0;
+    for(int64_t i=0;i<job.length;i+=a.frameLength)@autoreleasepool{
+        seed=1664525u*seed+1013904223u;
+        UInt32 n=std::min<int64_t>(1+seed%1024,job.length-i);
+        assert([input readIntoBuffer:a frameCount:n error:nullptr]&&a.frameLength==n);
+        assert([output readIntoBuffer:b frameCount:n error:nullptr]&&b.frameLength==n);
+        source={a.floatChannelData[0],a.floatChannelData[input.processingFormat.channelCount-1]};
+        host.position=i+job.rate*s.map.offset;
+        AudioTimeStamp ts{};ts.mFlags=kAudioTimeStampSampleTimeValid;ts.mSampleTime=host.position;
+        struct {UInt32 num;AudioBuffer buffers[2];} buf{2,{}};
+        AudioUnitRenderActionFlags flags=0;
+        call(kAudioUnitRenderSelect,&flags,(const AudioTimeStamp*)&ts,UInt32(0),n,(AudioBufferList*)&buf);
+        for(UInt32 c=0;c<output.processingFormat.channelCount;c++)for(unsigned j=0;j<n;j++){
+            double x=((float*)buf.buffers[c].mData)[j];
+            assert(std::isfinite(x));
+            peak=std::max(peak,std::abs(x));
+            error=std::max(error,std::abs(x-b.floatChannelData[c][j]));
+        }
+    }
+    printf("AU peak %.3f dBFS, maximum export error %.9f\n",sf::db(peak*peak),error);
+    assert(error<.00001);
+    call(kAudioUnitUninitializeSelect);assert(!u->Close(u));
+}
 int main(int argc,char** argv) { @autoreleasepool {
     AudioComponentDescription d{'aufx','StFx','SeDr',kAudioComponentFlag_SandboxSafe,0};
     assert(argc>1);
@@ -149,7 +203,11 @@ int main(int argc,char** argv) { @autoreleasepool {
             printf("%d gain %.2f drift %.2f %s%s%s%s\n",i*8,m.gain[i],d.drift,
                 d.width?"width ":"",d.snare?"snare ":"",d.kick?"kick ":"",d.decay?"tail":"");
         }
+        int trial=getenv("SF_TRIAL")?std::max(0,atoi(getenv("SF_TRIAL"))):0;
+        job.result.mode=trial%4==0?12:(trial%4-1)*4;
+        if(trial)job.result.amount=float(trial%11)/10;
         assert(job.process(src,dest));
+        compareRender(factory,d,src,dest,job,trial);
         sf::Job check;assert(check.process(dest));
         assert(job.length==check.length && job.rate==check.rate);
         sf::Job stop;stop.cancel=true;assert(!stop.process(src));
