@@ -341,7 +341,7 @@ NSString *notes(const sf::Map& m,int i) {
         int h=6+int(21*std::abs(sin(i*1.1)));box(24+5*i,32-h*.5,3,h,mint,1);
     }
     label(@"Stem Fix",60,15,23,pale,true);
-    label(unit?@"LOGIC  /  STEREO":@"OFFLINE  /  WAV",176,24,11,mint,true);
+    label(unit?@"LOGIC  /  0.3":@"OFFLINE  /  WAV",176,24,11,mint,true);
     NSString *line=active?[NSString stringWithFormat:@"%@   %d%%",status,active->progress.load()]:status;
     [line drawInRect:NSMakeRect(24,52,804,19) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:color(muted)}];
     box(20,82,820,161,0x192333,9);
@@ -430,7 +430,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
     SFPane *pane=[[SFPane alloc] initWithUnit:nullptr];
     self.window=[[NSWindow alloc] initWithContentRect:pane.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.2";
+    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.3";
     [self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activate];
     if(NSProcessInfo.processInfo.arguments.count==2) {
         NSString *file=NSProcessInfo.processInfo.arguments.lastObject;
