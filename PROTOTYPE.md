@@ -120,3 +120,8 @@ in dB. A low-headroom cue starts at -1 dBFS. A sample at or above 0 dBFS
 deserves inspection but cannot prove clipping. Check mono indicates negative
 correlation below -0.1 in an active section. These warnings remain visible
 in the copied report for protected areas. There is no automatic de-clipping.
+
+For new analyses the gain correction also stops at twice the smaller
+of the kick-like and snare-like deviations. This bounds the estimated
+error of each family under a common level change. Tone, stereo, tail
+and band-specific changes can affect subsequent measurements.

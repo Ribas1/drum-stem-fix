@@ -31,8 +31,13 @@ struct Map {
         for(int i=0;i<count;i++) {
             Delta d=compare(stats[i],stats[ref]);
             double room=std::max(0.,-1.-db(double(stats[i].peak)*stats[i].peak));
+            // Beyond twice the smaller measured deviation, the more stable
+            // family would end up farther from its reference than it started.
+            double nearest=std::min(std::abs(stats[i].kick-stats[ref].kick),
+                                    std::abs(stats[i].snare-stats[ref].snare));
+            double limit=std::min(3.,2.*nearest);
             gain[i]=(!keep||!keep[i]) && d.level && std::abs(d.drift)>=.75 ?
-                std::clamp(-d.drift,-3.,std::min(room,3.)) : 0.;
+                std::clamp(-d.drift,-limit,std::min(room,limit)) : 0.;
             double energy=std::pow(10.,stats[i].rms/10)*std::min(double(span),seconds-i*span);
             before+=energy; after+=energy*std::pow(10.,gain[i]/10.);
         }
