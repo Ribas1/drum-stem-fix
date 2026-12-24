@@ -54,7 +54,7 @@ NSString *notes(const sf::Map& m,int i) {
     NSString *status;
     std::shared_ptr<sf::Job> active;
     NSTimer *timer;
-    NSButton *loadButton,*exportButton,*referenceButton,*undoButton,*matchButton,*copyButton,*tone,*width,*tail;
+    NSButton *loadButton,*exportButton,*referenceButton,*undoButton,*matchButton,*copyButton,*tone,*width,*tail,*kick,*snare;
     NSSegmentedControl *mode;
     NSSlider *strength;
     bool tracking, listening;
@@ -85,6 +85,12 @@ NSString *notes(const sf::Map& m,int i) {
         loadButton.bezelColor=color(0x127263);
         exportButton.title=@"Cancel";
     } else exportButton.bezelColor=color(0x127263);
+    kick=[NSButton checkboxWithTitle:@"Kick" target:self action:@selector(change:)];
+    snare=[NSButton checkboxWithTitle:@"Snare" target:self action:@selector(change:)];
+    kick.frame=NSMakeRect(26,591,83,27);snare.frame=NSMakeRect(114,591,105,27);
+    kick.toolTip=@"Adjust dominant bass around 65 Hz when kick and snare levels diverge.";
+    snare.toolTip=@"Adjust dominant body around 190 Hz when kick and snare levels diverge.";
+    [self addSubview:kick];[self addSubview:snare];
     tone=[NSButton checkboxWithTitle:@"Tone" target:self action:@selector(change:)];
     width=[NSButton checkboxWithTitle:@"Width" target:self action:@selector(change:)];
     tail=[NSButton checkboxWithTitle:@"Tail" target:self action:@selector(change:)];
@@ -159,7 +165,7 @@ NSString *notes(const sf::Map& m,int i) {
             bool audible=false;
             for(int i=0;i<result.count;i++)audible|=result.stats[i].peak>.0001f;
             if(!audible){status=@"No signal captured. Check the track and try again.";break;}
-            config.map=result; config.mode&=28; undoable=false;
+            config.map=result; config.mode&=sf::Options; undoable=false;
             mode.selectedSegment=0;matchButton.state=NSControlStateValueOff;
             selected=result.ref;first=selected;[self scroll:-3];
             status=[NSString stringWithFormat:@"Captured %@   •   %@   •   Replay with Repair to audition.",
@@ -191,7 +197,9 @@ NSString *notes(const sf::Map& m,int i) {
     tone.state=(config.mode&sf::Tone)?NSControlStateValueOn:NSControlStateValueOff;
     width.state=(config.mode&sf::Width)?NSControlStateValueOn:NSControlStateValueOff;
     tail.state=(config.mode&sf::Tail)?NSControlStateValueOn:NSControlStateValueOff;
-    tail.enabled=tone.enabled=width.enabled=strength.enabled=mode.enabled=matchButton.enabled=copyButton.enabled=ready;
+    kick.state=(config.mode&sf::Kick)?NSControlStateValueOn:NSControlStateValueOff;
+    snare.state=(config.mode&sf::Snare)?NSControlStateValueOn:NSControlStateValueOff;
+    kick.enabled=snare.enabled=tail.enabled=tone.enabled=width.enabled=strength.enabled=mode.enabled=matchButton.enabled=copyButton.enabled=ready;
     exportButton.enabled=ready&&source;
     referenceButton.enabled=ready&&config.map.stats[selected].usable()&&selected!=config.map.ref;
     undoButton.enabled=ready&&undoable;
@@ -212,6 +220,8 @@ NSString *notes(const sf::Map& m,int i) {
     undoable=true;
     config.amount=strength.floatValue;
     config.mode=(tone.state==NSControlStateValueOn?sf::Tone:0)|(width.state==NSControlStateValueOn?sf::Width:0);
+    if(kick.state==NSControlStateValueOn)config.mode|=sf::Kick;
+    if(snare.state==NSControlStateValueOn)config.mode|=sf::Snare;
     if(tail.state==NSControlStateValueOn)config.mode|=sf::Tail;
     if(unit)config.mode+=int(mode.selectedSegment)+(matchButton.state==NSControlStateValueOn?2:0);
     [self publish];
@@ -300,7 +310,7 @@ NSString *notes(const sf::Map& m,int i) {
                 else {
                     v->config=job->result;v->source=url;v->sourceDate=stamp;
                     v->length=job->length;v->rate=job->rate;
-                    v->config.mode&=28;v->mode.selectedSegment=0;v->matchButton.state=NSControlStateValueOff;
+                    v->config.mode&=sf::Options;v->mode.selectedSegment=0;v->matchButton.state=NSControlStateValueOff;
                     v->undoable=false;
                     v->selected=v->config.map.ref;v->first=v->selected;[v scroll:-3];
                     v->status=url.lastPathComponent;
@@ -313,12 +323,12 @@ NSString *notes(const sf::Map& m,int i) {
 }
 - (void)copyReport:(id)sender {
     auto& m=config.map;
-    NSMutableString *s=[NSMutableString stringWithFormat:@"Stem Fix • Reference %@ • %.0f%% strength\nStart\tRMS dBFS\tKick-like\tSnare-like\tSide dB\tCorrelation\tGain dB\t320 Hz dB\t3300 Hz dB\tSide trim dB\tMax tail trim dB\tReview\n",clockText(m.ref*8),100*config.amount];
+    NSMutableString *s=[NSMutableString stringWithFormat:@"Stem Fix • Reference %@ • %.0f%% strength\nStart\tRMS dBFS\tKick-like\tSnare-like\tSide dB\tCorrelation\tGain dB\t320 Hz dB\t3300 Hz dB\tSide trim dB\tMax tail trim dB\tKick band dB\tSnare band dB\tReview\n",clockText(m.ref*8),100*config.amount];
     if(unit)[s insertString:[NSString stringWithFormat:@"Project start of captured pass: %.3f s. Times below are relative.\n",m.offset] atIndex:0];
     for(int i=0;i<m.count;i++){
         auto& z=m.stats[i];
         auto p=sf::plan(config,i);
-        [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,notes(m,i)];
+        [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,p.kick*config.amount,p.snare*config.amount,notes(m,i)];
     }
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
@@ -357,7 +367,7 @@ NSString *notes(const sf::Map& m,int i) {
         for(int i=0;i<m.count;i++) {
             double x=30+i*8*scale, w=std::min(8.,m.seconds-i*8)*scale;
             auto move=sf::plan(config,i);
-            if(config.amount&&(m.gain[i]||move.box||move.crack||move.side||move.tail))adjustments++;
+            if(config.amount&&(m.gain[i]||move.box||move.crack||move.side||move.tail||move.kick||move.snare))adjustments++;
             if(i==m.ref)box(x,91,w,127,0x16483f);
             else if(i==selected)box(x,91,w,127,0x344962);
             auto d=sf::compare(m.stats[i],m.stats[m.ref]);
@@ -395,9 +405,9 @@ NSString *notes(const sf::Map& m,int i) {
             label([NSString stringWithFormat:@"%d / %d",z.kicks,z.snares],180,y+5,13);
             label(m.gain[i]?[NSString stringWithFormat:@"%+.1f dB",m.gain[i]*config.amount]:@"—",278,y+5,13,m.gain[i]?mint:muted,true);
             auto move=sf::plan(config,i);
-            NSString *action=[NSString stringWithFormat:@"%@%@%@",move.tail?@"Tail  ":@"",(move.box||move.crack)?@"EQ  ":@"",move.side?@"M/S":@""];
-            label(action,735,y+5,11,mint,true);
-            [notes(m,i) drawInRect:NSMakeRect(364,y+5,367,20) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],NSForegroundColorAttributeName:color(pale)}];
+            NSString *action=[NSString stringWithFormat:@"%@%@%@%@%@",move.kick?@"K  ":@"",move.snare?@"S  ":@"",move.tail?@"Tail  ":@"",(move.box||move.crack)?@"EQ  ":@"",move.side?@"M/S":@""];
+            label(action,708,y+5,11,mint,true);
+            [notes(m,i) drawInRect:NSMakeRect(364,y+5,340,20) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],NSForegroundColorAttributeName:color(pale)}];
         }
     }
     box(20,528,820,1,0x303a49);
@@ -408,7 +418,7 @@ NSString *notes(const sf::Map& m,int i) {
         label(m.count?[NSString stringWithFormat:@"%.3f s",m.offset]:@"Automatic",731,567,12,mint);
         label(position<0?@"Waiting for host":[NSString stringWithFormat:@"Host  %@",clockText(position)],603,567,12,position<0?amber:muted);
     }else label(@"Click a section, then choose Use as reference. Only rows with enough hits qualify.",271,560,13,pale);
-    label(unit?@"Times are relative to the captured pass.   •   Select Repair and turn Match level off before bouncing in Logic.":@"Export applies level and all enabled corrections.   •   32-bit float WAV   •   Source preserved",26,598,12);
+    label(unit?@"Select Repair and disable Match level before bouncing. Times are relative to the pass.":@"Export applies all enabled corrections to a new 32-bit float WAV.",270,598,12);
 }
 @end
 

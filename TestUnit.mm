@@ -204,7 +204,7 @@ int main(int argc,char** argv) { @autoreleasepool {
                 d.width?"width ":"",d.snare?"snare ":"",d.kick?"kick ":"",d.decay?"tail":"");
         }
         int trial=getenv("SF_TRIAL")?std::max(0,atoi(getenv("SF_TRIAL"))):0;
-        job.result.mode=trial%8==0?28:(trial%8-1)*4;
+        job.result.mode=trial%32==0?sf::Options:(trial%32-1)*4;
         if(trial)job.result.amount=float(trial%11)/10;
         assert(job.process(src,dest));
         compareRender(factory,d,src,dest,job,trial);
