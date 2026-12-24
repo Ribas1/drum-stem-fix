@@ -70,3 +70,15 @@ Skip partial passages, sparse reference sections and, for side tests,
 references with very little stereo energy. Report sample counts. Repeated
 copies are a diagnostic for sign, magnitude and false positives. Success
 does not establish performance on natural changes or held-out recordings.
+
+## Paced AU playback
+
+Run `make test` then
+`build/test-unit build/StemFix.component/Contents/MacOS/StemFix --stress "/path/to/stereo.wav" 600`.
+The last argument is wall-clock seconds. Use a short recording, up to 10
+minutes, because the harness preloads float PCM. It cycles block sizes
+between passes, changes options, checks finite output and tests hard bypass
+for exact samples. It never opens a sound device. Only aggregate values go
+to stdout. An over-budget count means elapsed render time exceeded that
+buffer's duration on this process. Scheduling interruptions can contribute.
+A zero count does not guarantee glitch-free playback in a loaded DAW.

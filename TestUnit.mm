@@ -1,3 +1,4 @@
+#include <chrono>
 #include "TrackCapture.hpp"
 #include "AudioFile.hpp"
 #include <cassert>
@@ -196,6 +197,75 @@ void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescripti
     assert(error<.00001);
     call(kAudioUnitUninitializeSelect);assert(!u->Close(u));
 }
+// Feed a compiled stereo effect at wall-clock speed without opening a device.
+// Callback durations include source copying and exclude checks and pacing.
+static int stress(AudioComponentFactoryFunction factory,AudioComponentDescription d,NSURL* url,int seconds){
+    using Timer=std::chrono::steady_clock;
+    sf::Job job;
+    if(seconds<=0||!job.process(url)||job.length>job.rate*600)return 2;
+    auto input=[[AVAudioFile alloc] initForReading:url error:nullptr];
+    auto audio=[[AVAudioPCMBuffer alloc] initWithPCMFormat:input.processingFormat frameCapacity:job.length];
+    if(![input readIntoBuffer:audio error:nullptr]||audio.frameLength!=job.length)return 2;
+    auto u=factory(&d);assert(u&&!u->Open(u,reinterpret_cast<AudioUnit>(u)));
+    auto call=[&](SInt16 op, auto... args){
+        auto fn=reinterpret_cast<OSStatus(*)(void*,decltype(args)...)>(u->Lookup(op));
+        assert(fn&&!fn(u,args...));
+    };
+    auto set=[&](UInt32 id,const auto& v,UInt32 scope=0){
+        call(kAudioUnitSetPropertySelect,id,scope,UInt32(0),(const void*)&v,UInt32(sizeof v));
+    };
+    Clock host{0};Source source{};
+    HostCallbackInfo h{};h.hostUserData=&host;h.transportStateProc=clockProc;
+    set(kAudioUnitProperty_SampleRate,job.rate,1);
+    set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{Source::read,&source},1);
+    set(kAudioUnitProperty_HostCallbacks,h);
+    call(kAudioUnitInitializeSelect);
+    int64_t cursor=0,total=0;
+    int pass=0,updates=0,blocks=0,over=0;
+    double longest=0,peak=0;
+    UInt32 bypass=0;
+    auto start=Timer::now(),deadline=start;
+    auto report=[&](const char* tag){
+        printf("%s audio_s=%.2f loops=%d blocks=%d updates=%d over_budget=%d max_us=%.1f peak_db=%.2f\n",
+            tag,total/job.rate,pass,blocks,updates,over,longest,sf::db(peak*peak));
+        fflush(stdout);
+    };
+    while(Timer::now()-start<std::chrono::seconds(seconds)){
+        UInt32 block=std::array<UInt32,4>{512,128,1024,256}[pass%4];
+        UInt32 n=std::min<int64_t>(block,job.length-cursor);
+        if(!cursor||total>=int64_t(updates)*job.rate*2){
+            auto& s=job.result;
+            s.mode=(updates%5?1:0)|(updates%32)*4;
+            s.amount=(updates%11)/10.f;
+            bypass=updates%13==0;
+            set(kAudioUnitProperty_BypassEffect,bypass);set(sf::settingsID,s);
+            updates++;
+        }
+        source={audio.floatChannelData[0]+cursor,audio.floatChannelData[input.processingFormat.channelCount-1]+cursor};
+        host.position=cursor;
+        AudioTimeStamp ts{};ts.mFlags=kAudioTimeStampSampleTimeValid;ts.mSampleTime=cursor;
+        struct {UInt32 num;AudioBuffer buffers[2];} buf{2,{}};
+        AudioUnitRenderActionFlags flags=0;
+        auto tick=Timer::now();
+        call(kAudioUnitRenderSelect,&flags,(const AudioTimeStamp*)&ts,UInt32(0),n,(AudioBufferList*)&buf);
+        double us=std::chrono::duration<double,std::micro>(Timer::now()-tick).count();
+        longest=std::max(longest,us);over+=us>1e6*n/job.rate;
+        for(int c=0;c<2;c++)for(unsigned j=0;j<n;j++){
+            float x=((float*)buf.buffers[c].mData)[j];
+            assert(std::isfinite(x));
+            if(bypass)assert(x==(c?source.right:source.left)[j]);
+            peak=std::max(peak,std::abs(double(x)));
+        }
+        blocks++;cursor+=n;total+=n;
+        if(cursor==job.length){cursor=0;pass++;report("LOOP");}
+        if(blocks%10000==0)report("CHECK");
+        deadline+=std::chrono::duration_cast<Timer::duration>(std::chrono::duration<double>(n/job.rate));
+        if(Timer::now()-deadline>std::chrono::seconds(1))deadline=Timer::now();
+        std::this_thread::sleep_until(deadline);
+    }
+    call(kAudioUnitUninitializeSelect);assert(!u->Close(u));
+    report("DONE");return 0;
+}
 int main(int argc,char** argv) { @autoreleasepool {
     AudioComponentDescription d{'aufx','StFx','SeDr',kAudioComponentFlag_SandboxSafe,0};
     assert(argc>1);
@@ -203,6 +273,8 @@ int main(int argc,char** argv) { @autoreleasepool {
     if(!bundle){puts(dlerror());return 1;}
     auto factory=(AudioComponentFactoryFunction)dlsym(bundle,"StemFixFactory");
     assert(factory);
+    if(argc==5&&!strcmp(argv[2],"--stress"))
+        return stress(factory,d,[NSURL fileURLWithPath:@(argv[3])],atoi(argv[4]));
 
     for(double rate:{44100,48000}) for(int n:{64,128,512}) exercise(factory,d,rate,n);
     if(argc==4) {
