@@ -13,7 +13,16 @@ struct Settings {
     Map map{};
     float amount=.7f;
     int mode=0; // 0 dry, 1 repaired, 2 matched dry, 3 matched repair
+    std::array<uint8_t,maxSections> keep{};
+    void reference(int i){map.select(i,keep.data());}
+    void toggle(int i){
+        if(i<0||i>=map.count)return;
+        keep[i]^=1;
+        reference(map.ref);
+    }
     bool valid() const {
+        for(int i=0;i<maxSections;i++)
+            if(keep[i]&&(keep[i]!=1||i>=map.count||map.gain[i]!=0))return false;
         return (map.count==0 ? map.ref==0 : map.valid()) && amount>=0 && amount<=1 && mode>=0 && mode<=127;
     }
     double factor(double t) const {

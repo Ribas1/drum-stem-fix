@@ -104,3 +104,13 @@ must be inactive. The K and S indicators identify eligible sections.
 The detector follows relative energy near 65 and 190 Hz and limits each
 move to 1.5 dB at full strength. Overlapping instruments, bass bleed and
 toms can change the result. These controls do not separate the kit.
+
+### Preserve an intentional change
+
+Select an eight-second section and click **Keep original**. The protected
+area turns amber and its repair moves are disabled. **Allow repair** restores
+the automatic proposal. The reference already has no repair moves. Undo
+restores the previous selection settings. Live changes ramp for 10 ms.
+Match level can still attenuate an entire audition, so turn it off before
+bouncing. A new analysis clears all protected areas. The insert reads older
+settings, but projects saved with the new section mask require the new build.

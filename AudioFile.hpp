@@ -56,7 +56,7 @@ struct Job {
             progress=int(100*cursor/frames);
         }
         if(cancel){error=@"Cancelled";return false;}
-        if(!dest){scan.flush();result.map=build(scan,frames);}
+        if(!dest){scan.flush();result.map=build(scan,frames);result.keep={};}
         return true;
     }
     bool process(NSURL *src,NSURL *dest=nil) {

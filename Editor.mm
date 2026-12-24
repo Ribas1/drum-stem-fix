@@ -54,7 +54,7 @@ NSString *notes(const sf::Map& m,int i) {
     NSString *status;
     std::shared_ptr<sf::Job> active;
     NSTimer *timer;
-    NSButton *loadButton,*exportButton,*referenceButton,*undoButton,*matchButton,*copyButton,*tone,*width,*tail,*kick,*snare;
+    NSButton *loadButton,*exportButton,*referenceButton,*undoButton,*matchButton,*copyButton,*keepButton,*tone,*width,*tail,*kick,*snare;
     NSSegmentedControl *mode;
     NSSlider *strength;
     bool tracking, listening;
@@ -102,6 +102,7 @@ NSString *notes(const sf::Map& m,int i) {
     width.toolTip=@"Adjust side energy while preserving the mono sum.";
     [self addSubview:tone];[self addSubview:width];
     referenceButton=[self button:@"Use as reference" x:20 y:251 w:150 action:@selector(reference:)];
+    keepButton=[self button:@"Keep original" x:366 y:251 w:134 action:@selector(protect:)];
     undoButton=[self button:@"Undo" x:172 y:251 w:70 action:@selector(undo:)];
     copyButton=[self button:@"Copy report" x:246 y:251 w:115 action:@selector(copyReport:)];
     [self button:@"‹" x:751 y:251 w:42 action:@selector(back:)];
@@ -165,7 +166,7 @@ NSString *notes(const sf::Map& m,int i) {
             bool audible=false;
             for(int i=0;i<result.count;i++)audible|=result.stats[i].peak>.0001f;
             if(!audible){status=@"No signal captured. Check the track and try again.";break;}
-            config.map=result; config.mode&=sf::Options; undoable=false;
+            config.map=result; config.keep={};config.mode&=sf::Options; undoable=false;
             mode.selectedSegment=0;matchButton.state=NSControlStateValueOff;
             selected=result.ref;first=selected;[self scroll:-3];
             status=[NSString stringWithFormat:@"Captured %@   •   %@   •   Replay with Repair to audition.",
@@ -202,6 +203,8 @@ NSString *notes(const sf::Map& m,int i) {
     kick.enabled=snare.enabled=tail.enabled=tone.enabled=width.enabled=strength.enabled=mode.enabled=matchButton.enabled=copyButton.enabled=ready;
     exportButton.enabled=ready&&source;
     referenceButton.enabled=ready&&config.map.stats[selected].usable()&&selected!=config.map.ref;
+    keepButton.enabled=ready&&selected!=config.map.ref;
+    keepButton.title=ready&&config.keep[selected]?@"Allow repair":@"Keep original";
     undoButton.enabled=ready&&undoable;
     if(unit){
         loadButton.title=tracking?(listening?@"Finish":@"Armed…"):@"Analyse track";
@@ -226,12 +229,19 @@ NSString *notes(const sf::Map& m,int i) {
     if(unit)config.mode+=int(mode.selectedSegment)+(matchButton.state==NSControlStateValueOn?2:0);
     [self publish];
 }
+- (void)protect:(id)sender {
+    previous=config;undoable=true;
+    config.toggle(selected);
+    status=[NSString stringWithFormat:@"%@   •   %@",clockText(selected*sf::span),
+        config.keep[selected]?@"Original preserved for this section.":@"Automatic repair enabled for this section."];
+    [self publish];
+}
 - (void)reference:(id)sender {
     previous=config;undoable=true;
-    config.map.select(selected);[self publish];
+    config.reference(selected);[self publish];
 }
 - (void)undo:(id)sender {
-    config=previous;undoable=false;strength.floatValue=config.amount;
+    config=previous;undoable=false;status=@"Previous settings restored.";strength.floatValue=config.amount;
     mode.selectedSegment=config.mode%2;matchButton.state=(config.mode&2)?NSControlStateValueOn:NSControlStateValueOff;
     [self publish];
 }
@@ -328,7 +338,7 @@ NSString *notes(const sf::Map& m,int i) {
     for(int i=0;i<m.count;i++){
         auto& z=m.stats[i];
         auto p=sf::plan(config,i);
-        [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,p.kick*config.amount,p.snare*config.amount,notes(m,i)];
+        [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,p.kick*config.amount,p.snare*config.amount,config.keep[i]?@"Keep original":notes(m,i)];
     }
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
@@ -368,7 +378,8 @@ NSString *notes(const sf::Map& m,int i) {
             double x=30+i*8*scale, w=std::min(8.,m.seconds-i*8)*scale;
             auto move=sf::plan(config,i);
             if(config.amount&&(m.gain[i]||move.box||move.crack||move.side||move.tail||move.kick||move.snare))adjustments++;
-            if(i==m.ref)box(x,91,w,127,0x16483f);
+            if(config.keep[i])box(x,91,w,127,0x423626);
+            else if(i==m.ref)box(x,91,w,127,0x16483f);
             else if(i==selected)box(x,91,w,127,0x344962);
             auto d=sf::compare(m.stats[i],m.stats[m.ref]);
             if(d.width||d.snare||d.kick||d.phase||d.decay)box(x,91,std::max(1.,w-1),3,amber);
@@ -393,7 +404,7 @@ NSString *notes(const sf::Map& m,int i) {
         label(@"Tone / stereo cue",301,220,11,amber,true);
         label([NSString stringWithFormat:@"%d of %d sections adjusted",adjustments,m.count],470,220,11);
         label(clockText(m.seconds),789,220,11);
-        label([NSString stringWithFormat:@"Ref  %@    /    Selected  %@    /    %d–%d of %d",clockText(m.ref*8),clockText(selected*8),first+1,std::min(first+7,m.count),m.count],376,258,12,pale);
+        label([NSString stringWithFormat:@"Ref %@    •    Selected %@",clockText(m.ref*8),clockText(selected*8)],514,258,12,pale);
         label(@"START",31,298,11);label(@"RMS",102,298,11);label(@"HITS   K / S",180,298,11);
         label(@"GAIN",278,298,11);label(@"LISTEN FOR   /   ESTIMATES",364,298,11);
         for(int i=first;i<std::min(m.count,first+7);i++){
@@ -406,7 +417,7 @@ NSString *notes(const sf::Map& m,int i) {
             label(m.gain[i]?[NSString stringWithFormat:@"%+.1f dB",m.gain[i]*config.amount]:@"—",278,y+5,13,m.gain[i]?mint:muted,true);
             auto move=sf::plan(config,i);
             NSString *action=[NSString stringWithFormat:@"%@%@%@%@%@",move.kick?@"K  ":@"",move.snare?@"S  ":@"",move.tail?@"Tail  ":@"",(move.box||move.crack)?@"EQ  ":@"",move.side?@"M/S":@""];
-            label(action,708,y+5,11,mint,true);
+            label(config.keep[i]?@"Kept original":action,708,y+5,11,config.keep[i]?amber:mint,true);
             [notes(m,i) drawInRect:NSMakeRect(364,y+5,340,20) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],NSForegroundColorAttributeName:color(pale)}];
         }
     }
