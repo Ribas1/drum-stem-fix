@@ -73,31 +73,59 @@ struct Processor {
     }
     Filter body{48000,320,2}, snap{48000,3300,1.3};
     double next=0,rate=0;
-    void reset(){rate=0;}
-    void process(const Settings& s,double hz,double pos,float* l,float* r,unsigned n){
-        if(!s.map.count||!(s.mode&3)||!s.amount){reset();return;}
-        bool colour=(s.mode&1)&&(s.mode&Options);
-        if(colour&&(hz!=rate||std::abs(next-pos)>2)){
-            clear(hz);
+    // Retain coefficients only. No old map, sample buffer or allocation is
+    // needed to retarget a ramp while the strength slider is being dragged.
+    int mode=0,ref=0,remaining=0;
+    float amount=0;
+    double gain=1;
+    Move current{};
+    bool filtering=false;
+    void reset(){rate=0;remaining=0;filtering=false;current={};gain=1;}
+    void process(const Settings& s,double hz,double pos,float* l,float* r,unsigned n,bool live=false){
+        if(!n)return;
+        if(!s.map.count){reset();return;}
+        if(hz!=rate||std::abs(next-pos)>2)reset();
+        if(live && rate && (mode!=s.mode||amount!=s.amount||ref!=s.map.ref))
+            remaining=int(std::round(.010*hz));
+        mode=s.mode;amount=s.amount;ref=s.map.ref;
+        rate=hz;next=pos+n;
+        bool colour=(s.mode&1)&&(s.mode&Options)&&s.amount;
+        if(!remaining&&(!(s.mode&3)||!s.amount)){
+            current={};gain=1;filtering=false;return;
         }
-        rate=colour?hz:0;next=pos+n;
+        bool runFilters=colour||(remaining&&filtering);
+        if(runFilters&&!filtering)clear(hz);
+        filtering=runFilters;
         int prev=-1;
         Move a;
         auto mix=[&](double change){return std::expm1(change*s.amount*.11512925464970229);};
         for(unsigned j=0;j<n;j++){
             double t=(pos+j)/hz-s.map.offset;
-            if(!(t>=0 && t<s.map.seconds))continue;
+            if(!(t>=0 && t<s.map.seconds)){
+                gain=1;current={};remaining=0;
+                continue;
+            }
             double g=s.factor(t);
-            if(!colour){l[j]*=g;r[j]*=g;continue;}
+
             int i=int(t/span);
-            if(i!=prev){
+            if(colour&&i!=prev){
                 auto p=plan(s,i);
                 a={mix(p.box),mix(p.crack),mix(p.side),mix(p.tail),mix(p.kick),mix(p.snare)};
                 prev=i;
             }
+            if(remaining>0){
+                auto approach=[&](double& value,double target){value+=(target-value)/remaining;};
+                approach(gain,g);
+                approach(current.box,a.box);approach(current.crack,a.crack);
+                approach(current.kick,a.kick);approach(current.snare,a.snare);
+                approach(current.tail,a.tail);approach(current.side,a.side);
+                --remaining;
+            }else{gain=g;current=a;}
+            g=gain;
+            if(!runFilters){l[j]*=g;r[j]*=g;continue;}
             double x=l[j],y=r[j],mid=(x+y)*.5,side=(x-y)*.5;
             if(!std::isfinite(mid)){clear(hz);continue;}
-            double eq=body.sample(mid)*a.box+snap.sample(mid)*a.crack;
+            double eq=body.sample(mid)*current.box+snap.sample(mid)*current.crack;
             double low=bass.sample(mid);
             double resonance=drum.sample(mid);
             lowPower+=smooth*(low*low-lowPower);
@@ -108,10 +136,10 @@ struct Processor {
             double kick=std::clamp((lowPower-3*bodyPower)/normal*2.,0.,1.);
             double snare=std::clamp((bodyPower-1.2*lowPower)/normal*2.,0.,1.);
             double late=decay.weight(low);
-            eq+=low*(late*a.tail+(1-late)*kick*a.kick)+resonance*snare*a.snare;
+            eq+=low*(late*current.tail+(1-late)*kick*current.kick)+resonance*snare*current.snare;
             double u=std::clamp(std::min(t-i*span,std::min(s.map.seconds,double((i+1)*span))-t)/.65,0.,1.);
             double fade=u*u*(3-2*u);
-            double dl=fade*(eq+a.side*side),dr=fade*(eq-a.side*side);
+            double dl=fade*(eq+current.side*side),dr=fade*(eq-current.side*side);
             // Scale only the wet difference, identically on both channels.
             double cap=std::max({.891250938/g,std::abs(x),std::abs(y)});
             double wet=1;

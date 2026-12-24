@@ -268,7 +268,7 @@ struct Unit {
         if(idx==u->current) {
             auto& state=u->slots[idx];
             u->dsp.process(state,u->rate,pos,(float*)io->mBuffers[0].mData,
-                           (float*)io->mBuffers[1].mData,n);
+                           (float*)io->mBuffers[1].mData,n,playing);
         }
         u->reading=-1;
         return noErr;

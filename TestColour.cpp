@@ -72,5 +72,28 @@ int main(){
             assert(std::max(std::abs(l),std::abs(r))<.89126);
         }
     }
+    for(int hz:{44100,48000,96000}){
+        Settings live=s;live.mode=0;live.map.gain[1]=-3;
+        Processor fx;
+        double pos=10*hz;
+        float last=.4;
+        auto step=[&](){
+            float l=.4,r=.1;
+            fx.process(live,hz,pos++,&l,&r,1,true);
+            assert(std::abs(l-last)<.001);last=l;
+        };
+        step();live.mode=1|Width;
+        for(int i=0;i<hz/100;i++)step();
+        assert(last<.33);
+        live.amount=.3;
+        for(int i=0;i<30;i++)step();
+        live.mode=0;
+        for(int i=0;i<hz/100;i++)step();
+        assert(last==.4f);
+        live.mode=1;
+        float l=.4,r=.1;
+        fx.process(live,hz,11*hz,&l,&r,1,true);
+        assert(std::abs(l-.4*std::pow(10.,-.9/20))<1e-6);
+    }
     puts("PASS persistent EQ, width, mono sum, headroom and dry controls");
 }
