@@ -24,7 +24,11 @@ $(APP)/Contents/MacOS/StemFix: Editor.mm App.plist $(HEADERS) Makefile
 build/test-unit: TestUnit.mm $(HEADERS)
 	mkdir -p build
 	$(CXX) $(MAC) $< -o $@
-test: $(BIN) build/test-unit
+build/test-editor: TestEditor.mm Editor.mm $(HEADERS)
+	mkdir -p build
+	$(CXX) $(MAC) $< -o $@
+test: $(BIN) build/test-unit build/test-editor
+	build/test-editor
 	$(CXX) $(FLAGS) TestAnalysis.cpp -o build/test-analysis
 	$(CXX) $(FLAGS) TestRepair.cpp -o build/test-repair
 	$(CXX) $(FLAGS) TestColour.cpp -o build/test-colour
