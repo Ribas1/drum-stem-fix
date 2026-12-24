@@ -68,7 +68,7 @@ Strength slider scales all corrections. EQ and M/S badges show proposed
 moves. Copy report includes the signed trims. These are section estimates
 and can affect other instruments and cymbals. Match level approximates the
 level curve only. Check tone and stereo changes by ear, including in mono.
-Timing, bass decay and kit selection are unchanged.
+Timing and kit selection are unchanged.
 
 ## Reproduce locally
 
@@ -80,3 +80,12 @@ replace Apple validation or a live Logic session. To package locally run
 
 Use `build/test-unit build/StemFix.component/Contents/MacOS/StemFix input.wav new-output.wav`
 for a private round-trip test. Use a fresh destination. Audio stays local.
+
+### Tail preview
+
+Enable Tail to reduce long bass decay near 65 Hz in sections where the
+low-frequency tail is persistently stronger than the reference. On detected
+low attacks the trim stays off for 40 ms, ramps in and releases by 230 ms.
+The maximum is 3 dB at full strength. Fast overlapping hits and sustained
+bass leakage can fool the detector. Compare on headphones. EQ and Tail act
+on the centre component of the whole stem, without isolating instruments.
