@@ -1,6 +1,6 @@
 #pragma once
 #import <AVFoundation/AVFoundation.h>
-#include "Interface.hpp"
+#include "Colour.hpp"
 #include <atomic>
 #include <memory>
 
@@ -38,6 +38,8 @@ struct Job {
         }
         length=frames;rate=hz;
         Scan scan{int(hz)};
+        Processor dsp; auto settings=result;settings.mode=(settings.mode&12)|1;
+        std::vector<float> mono(8192);
         auto buf=[[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:8192];
         if(!buf||!buf.floatChannelData||format.isInterleaved){error=@"Unsupported PCM layout";return false;}
         int64_t cursor=0;
@@ -45,12 +47,10 @@ struct Job {
             if(![input readIntoBuffer:buf frameCount:std::min<int64_t>(8192,frames-cursor) error:&err]||
                !buf.frameLength){error=err.localizedDescription?:@"Incomplete audio file";return false;}
             auto planes=buf.floatChannelData;
-            for(UInt32 i=0;i<buf.frameLength;i++) {
-                if(dest) {
-                    float gain=result.map.factor((cursor+i)/hz,result.amount);
-                    for(unsigned c=0;c<ch;c++) planes[c][i]*=gain;
-                } else scan.add(planes[0][i],planes[ch-1][i]);
-            }
+            if(dest){
+                if(ch==1)std::copy_n(planes[0],buf.frameLength,mono.data());
+                dsp.process(settings,hz,cursor,planes[0],ch==1?mono.data():planes[1],buf.frameLength);
+            }else for(UInt32 i=0;i<buf.frameLength;i++)scan.add(planes[0][i],planes[ch-1][i]);
             if(dest&&![output writeFromBuffer:buf error:&err]){error=err.localizedDescription?:@"Write failed";return false;}
             cursor+=buf.frameLength;
             progress=int(100*cursor/frames);

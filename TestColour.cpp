@@ -1,0 +1,44 @@
+#include "Colour.hpp"
+#include <cassert>
+#include <cstdio>
+using namespace sf;
+int main(){
+    Settings s;
+    s.mode=1|Tone|Width;s.amount=1;
+    auto& m=s.map;
+    m.count=3;m.seconds=24;
+    for(int i=0;i<3;i++){
+        auto& z=m.stats[i];z.kicks=z.snares=8;z.rms=-20;z.correlation=.8;
+        z.crack=z.box=i?-8:-14;z.width=i?-18:-12;
+    }
+    auto p=plan(s,1);
+    assert(p.side==2&&p.box==-1.5&&p.crack==-1.5);
+    assert(!plan(s,0).side);
+    m.stats[2].snares=0;assert(!plan(s,1).box);
+    m.stats[2].snares=8;m.stats[1].correlation=-.2;assert(!plan(s,1).side);
+    m.stats[1].correlation=.8;
+    for(int hz:{44100,48000,96000}){
+        for(int f:{320,3300}){
+            Processor dsp;
+            double power=0,original=0;
+            s.mode=1|Tone;
+            for(int j=0;j<hz;j++){
+                float l=.2*sin(6.283185307*f*j/hz),r=l;
+                original+=l*l;
+                dsp.process(s,hz,10*hz+j,&l,&r,1);
+                assert(l==r);power+=l*l;
+            }
+            assert(std::abs(db(power/original)+1.5)<.1);
+        }
+        Processor dsp;
+        for(int mode:{0,1,4,8,9,13}){
+            s.mode=mode;float l=.3,r=.1;
+            dsp.process(s,hz,10*hz,&l,&r,1);
+            if(mode==9){assert(std::abs(l+r-.4)<1e-6);assert(std::abs(20*log10((l-r)/.2)-2)<.01);}
+            if(mode<9)assert(l==.3f&&r==.1f);
+            l=.89;r=-.89;dsp.process(s,hz,11*hz,&l,&r,1);
+            assert(std::max(std::abs(l),std::abs(r))<.89126);
+        }
+    }
+    puts("PASS persistent EQ, width, mono sum, headroom and dry controls");
+}

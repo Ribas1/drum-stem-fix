@@ -5,7 +5,7 @@ AU := build/StemFix.component
 APP := build/StemFix.app
 BIN := $(AU)/Contents/MacOS/StemFix
 DEST := $(HOME)/Library/Audio/Plug-Ins/Components
-HEADERS := Analysis.hpp Repair.hpp Interface.hpp AudioFile.hpp TrackCapture.hpp
+HEADERS := Analysis.hpp Repair.hpp Interface.hpp AudioFile.hpp TrackCapture.hpp Colour.hpp
 
 .PHONY: all test install
 all: $(BIN) $(APP)/Contents/MacOS/StemFix
@@ -27,6 +27,8 @@ build/test-unit: TestUnit.mm $(HEADERS)
 test: $(BIN) build/test-unit
 	$(CXX) $(FLAGS) TestAnalysis.cpp -o build/test-analysis
 	$(CXX) $(FLAGS) TestRepair.cpp -o build/test-repair
+	$(CXX) $(FLAGS) TestColour.cpp -o build/test-colour
+	build/test-colour
 	build/test-analysis
 	build/test-repair
 	build/test-unit $(BIN)

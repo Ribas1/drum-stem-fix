@@ -1,3 +1,4 @@
+#include "Colour.hpp"
 #import <Cocoa/Cocoa.h>
 #include "TrackCapture.hpp"
 #include <atomic>
@@ -11,6 +12,7 @@ namespace {
 struct Unit {
     AudioComponentPlugInInterface interface{open, close, lookup, nullptr};
     sf::TrackCapture track;
+    sf::Processor dsp;
     HostCallbackInfo host{};
     AURenderCallbackStruct pull{};
     AudioUnitConnection connection{};
@@ -83,10 +85,10 @@ struct Unit {
     static OSStatus close(void *self) { delete static_cast<Unit *>(self); return noErr; }
     static OSStatus initialize(Unit *u) {
         try { u->scratch.resize(2*u->maximum); } catch (...) {return kAudio_MemFullError;}
-        u->initialized=true; return noErr;
+        u->dsp.reset();u->initialized=true; return noErr;
     }
     static OSStatus uninitialize(Unit *u){u->initialized=false;return noErr;}
-    static OSStatus reset(Unit *u,UInt32,UInt32){u->position=-1;return noErr;}
+    static OSStatus reset(Unit *u,UInt32,UInt32){u->dsp.reset();u->position=-1;return noErr;}
     static OSStatus info(Unit*,UInt32 id,UInt32 scope,UInt32 elem,UInt32 *size,Boolean *writable) {
         if(elem) return kAudioUnitErr_InvalidElement;
         auto prop=[&](UInt32 bytes,bool write=false){
@@ -259,19 +261,14 @@ struct Unit {
         bool valid=!ok && std::isfinite(pos);
         u->position=valid?pos/u->rate:-1;
         if(u->track.feed(valid,playing,pos,u->rate,n,(const float*)io->mBuffers[0].mData,
-                         (const float*)io->mBuffers[1].mData))return noErr;
-        if(!valid||u->bypass)return noErr;
+                         (const float*)io->mBuffers[1].mData)){u->dsp.reset();return noErr;}
+        if(!valid||u->bypass){u->dsp.reset();return noErr;}
         int idx=u->current;
         u->reading=idx;
         if(idx==u->current) {
             auto& state=u->slots[idx];
-            if(state.mode&&state.map.count) {
-                auto l=(float*)io->mBuffers[0].mData,r=(float*)io->mBuffers[1].mData;
-                for(UInt32 j=0;j<n;j++){
-                    float g=state.factor((pos+j)/u->rate-state.map.offset);
-                    l[j]*=g; r[j]*=g;
-                }
-            }
+            u->dsp.process(state,u->rate,pos,(float*)io->mBuffers[0].mData,
+                           (float*)io->mBuffers[1].mData,n);
         }
         u->reading=-1;
         return noErr;
