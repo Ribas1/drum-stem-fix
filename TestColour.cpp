@@ -18,6 +18,22 @@ int main(){
     m.stats[2].snares=8;m.stats[1].correlation=-.2;assert(!plan(s,1).side);
     m.stats[1].correlation=.8;
     for(int hz:{44100,48000,96000}){
+        {
+            s.mode=Tail|1;
+            for(int i=0;i<3;i++){m.stats[i].tails=8;m.stats[i].tail=i?-4:-12;}
+            assert(plan(s,1).tail==-3&&plan(s,0).tail==0);
+            Processor fx;
+            double post=0,pre=0;
+            for(int j=0;j<hz;j++){
+                double t=(j%(hz/2))/double(hz);
+                float x=.5*std::sin(6.283185307*65*t)*std::exp(-t*10),l=x,r=x;
+                fx.process(s,hz,10*hz+j,&l,&r,1);
+                if(t<.04||t>.32)assert(l==x&&l==r);
+                if(t>.11&&t<.16){post+=l*l;pre+=x*x;}
+            }
+            assert(db(post/pre)<-1.5);
+            float l=.25,r=.25;fx.process(s,hz,12*hz,&l,&r,1);assert(l==.25);
+        }
         for(int f:{320,3300}){
             Processor dsp;
             double power=0,original=0;

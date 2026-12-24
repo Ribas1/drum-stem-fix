@@ -38,7 +38,7 @@ struct Job {
         }
         length=frames;rate=hz;
         Scan scan{int(hz)};
-        Processor dsp; auto settings=result;settings.mode=(settings.mode&12)|1;
+        Processor dsp; auto settings=result;settings.mode=(settings.mode&28)|1;
         std::vector<float> mono(8192);
         auto buf=[[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:8192];
         if(!buf||!buf.floatChannelData||format.isInterleaved){error=@"Unsupported PCM layout";return false;}
