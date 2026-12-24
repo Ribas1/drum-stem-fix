@@ -47,3 +47,7 @@ package: all test
 	cp PROTOTYPE.md Install-Stem-Fix.command build/Preview/
 	chmod +x build/Preview/Install-Stem-Fix.command
 	ditto -c -k --keepParent build/Preview build/StemFix-0.3.zip
+
+build/test-recording: TestRecording.mm $(HEADERS)
+	mkdir -p build
+	$(CXX) $(MAC) $< -o $@
