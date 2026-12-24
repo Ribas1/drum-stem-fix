@@ -136,8 +136,18 @@ void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescripti
     set(kAudioUnitProperty_SampleRate,job.rate,1);
     set(kAudioUnitProperty_SetRenderCallback,AURenderCallbackStruct{Source::read,&source},1);
     set(kAudioUnitProperty_HostCallbacks,h);
-    auto s=job.result;s.mode|=1;s.map.offset=trial%2?-.008:3.25;
+    auto s=job.result;s.mode|=1;
+    s.map.offset=(trial%2?-1.:1.)*((trial%601)*.125+.008);
     set(sf::settingsID,s);
+    CFDictionaryRef saved{};
+    UInt32 bytes=sizeof(saved);
+    call(kAudioUnitGetPropertySelect,UInt32(kAudioUnitProperty_ClassInfo),UInt32(0),UInt32(0),(void*)&saved,&bytes);
+    set(sf::settingsID,sf::Settings{});
+    set(kAudioUnitProperty_ClassInfo,saved);CFRelease(saved);
+    sf::Settings restored;
+    bytes=sizeof(restored);
+    call(kAudioUnitGetPropertySelect,sf::settingsID,UInt32(0),UInt32(0),(void*)&restored,&bytes);
+    assert(restored.mode==s.mode&&restored.amount==s.amount&&restored.map.ref==s.map.ref&&restored.map.offset==s.map.offset);
     call(kAudioUnitInitializeSelect);
     auto input=[[AVAudioFile alloc] initForReading:src error:nullptr];
     auto output=[[AVAudioFile alloc] initForReading:dest error:nullptr];
@@ -159,6 +169,9 @@ void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescripti
         for(UInt32 c=0;c<output.processingFormat.channelCount;c++)for(unsigned j=0;j<n;j++){
             double x=((float*)buf.buffers[c].mData)[j];
             assert(std::isfinite(x));
+            double dry=a.floatChannelData[c][j];
+            if(!s.amount)assert(x==dry);
+            assert(std::abs(x)<=std::max(.89126,std::abs(dry))+.00001);
             peak=std::max(peak,std::abs(x));
             error=std::max(error,std::abs(x-b.floatChannelData[c][j]));
         }
@@ -205,7 +218,23 @@ int main(int argc,char** argv) { @autoreleasepool {
         }
         int trial=getenv("SF_TRIAL")?std::max(0,atoi(getenv("SF_TRIAL"))):0;
         job.result.mode=trial%32==0?sf::Options:(trial%32-1)*4;
-        if(trial)job.result.amount=float(trial%11)/10;
+        if(trial){
+            job.result.amount=float(trial%11)/10;
+            if(trial%3){
+                int ref=trial%m.count;
+                for(int j=0;j<m.count;j++){
+                    int i=(ref+j)%m.count;
+                    if(m.stats[i].usable()){m.select(i);break;}
+                }
+            }
+        }
+        int moves[6]{};
+        for(int i=0;i<m.count;i++){
+            auto p=sf::plan(job.result,i);
+            moves[0]+=m.gain[i]!=0;moves[1]+=p.kick!=0;moves[2]+=p.snare!=0;
+            moves[3]+=p.tail!=0;moves[4]+=(p.box!=0||p.crack!=0);moves[5]+=p.side!=0;
+        }
+        printf("Level %d kick %d snare %d tail %d tone %d width %d\n",moves[0],moves[1],moves[2],moves[3],moves[4],moves[5]);
         assert(job.process(src,dest));
         compareRender(factory,d,src,dest,job,trial);
         sf::Job check;assert(check.process(dest));

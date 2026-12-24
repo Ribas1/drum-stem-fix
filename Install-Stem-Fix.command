@@ -19,8 +19,9 @@ if [[ ! -e "$target" ]] || ! /usr/bin/diff -qr "$bundle" "$target" >/dev/null; t
     if [[ -e "$target" ]]; then
         info="$target/Contents/Info.plist"
         /usr/bin/codesign --verify --strict "$target"
+        version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$info")
         if [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$info") != local.sessiondrummer.StemFix ||
-              $(/usr/bin/plutil -extract CFBundleShortVersionString raw "$info") != 0.1.0 ]]; then
+              ( "$version" != 0.1.0 && "$version" != 0.2.0 ) ]]; then
             print "Unknown build. Move it out of Components first."
             exit 1
         fi
