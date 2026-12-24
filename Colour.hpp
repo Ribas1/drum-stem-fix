@@ -9,7 +9,7 @@ struct Move {
 };
 inline Move plan(const Settings& s,int i) {
     auto& m=s.map;
-    if(i<0||i>=m.count||i==m.ref||!(s.mode&Options))return {};
+    if(i<0||i>=m.count||i==m.ref||s.keep[i]||!(s.mode&Options))return {};
     auto& z=m.stats[i];auto& r=m.stats[m.ref];
     if(!r.usable()||!z.usable()||z.rms<-60||r.rms<-60||z.correlation<0||r.correlation<0)return {};
     auto persistent=[&](double Section::*field,double threshold,double limit) {
@@ -80,14 +80,15 @@ struct Processor {
     double gain=1;
     Move current{};
     bool filtering=false;
+    std::array<uint8_t,maxSections> keep{};
     void reset(){rate=0;remaining=0;filtering=false;current={};gain=1;}
     void process(const Settings& s,double hz,double pos,float* l,float* r,unsigned n,bool live=false){
         if(!n)return;
         if(!s.map.count){reset();return;}
         if(hz!=rate||std::abs(next-pos)>2)reset();
-        if(live && rate && (mode!=s.mode||amount!=s.amount||ref!=s.map.ref))
+        if(live && rate && (mode!=s.mode||amount!=s.amount||ref!=s.map.ref||keep!=s.keep))
             remaining=int(std::round(.010*hz));
-        mode=s.mode;amount=s.amount;ref=s.map.ref;
+        mode=s.mode;amount=s.amount;ref=s.map.ref;keep=s.keep;
         rate=hz;next=pos+n;
         bool colour=(s.mode&1)&&(s.mode&Options)&&s.amount;
         if(!remaining&&(!(s.mode&3)||!s.amount)){

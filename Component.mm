@@ -153,7 +153,7 @@ struct Unit {
                 std::lock_guard lock(u->writer);
                 NSData *payload=[NSData dataWithBytes:&u->slots[u->current] length:sizeof(sf::Settings)];
                 NSDictionary *dict=@{@"version":@0,@"type":@(int('aufx')),@"subtype":@(int('StFx')),
-                    @"manufacturer":@(int('SeDr')),@"name":(__bridge NSString*)u->presetName,@"sf1":payload};
+                    @"manufacturer":@(int('SeDr')),@"name":(__bridge NSString*)u->presetName,@"sf2":payload};
                 put((__bridge_retained CFDictionaryRef)dict); break;
             }
             case sf::settingsID:{
@@ -222,10 +222,15 @@ struct Unit {
             case kAudioUnitProperty_ClassInfo:{
                 auto d=*(const CFDictionaryRef*)data;
                 if(!d||CFGetTypeID(d)!=CFDictionaryGetTypeID())return kAudioUnitErr_InvalidPropertyValue;
-                auto p=(CFDataRef)CFDictionaryGetValue(d,CFSTR("sf1"));
-                if(!p||CFGetTypeID(p)!=CFDataGetTypeID()||CFDataGetLength(p)!=sizeof(sf::Settings))
+                auto p=(CFDataRef)CFDictionaryGetValue(d,CFSTR("sf2"));
+                bool legacy=!p;
+                if(legacy)p=(CFDataRef)CFDictionaryGetValue(d,CFSTR("sf1"));
+                CFIndex length=legacy?offsetof(sf::Settings,keep):sizeof(sf::Settings);
+                if(!p||CFGetTypeID(p)!=CFDataGetTypeID()||CFDataGetLength(p)!=length)
                     return kAudioUnitErr_InvalidPropertyValue;
-                auto err=u->publish(CFDataGetBytePtr(p));
+                sf::Settings restored{};
+                std::memcpy(&restored,CFDataGetBytePtr(p),length);
+                auto err=u->publish(&restored);
                 if(err)return err;
                 auto name=(CFStringRef)CFDictionaryGetValue(d,CFSTR("name"));
                 return name?u->renamePreset(name):noErr;

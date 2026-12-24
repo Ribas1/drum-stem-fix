@@ -24,14 +24,14 @@ struct Map {
         for(float p:peaks) if(!std::isfinite(p)||p<0) return false;
         return true;
     }
-    void select(int index) {
+    void select(int index,const uint8_t* keep=nullptr) {
         if(index<0||index>=count) return;
         ref=index;
         double before=0,after=0;
         for(int i=0;i<count;i++) {
             Delta d=compare(stats[i],stats[ref]);
             double room=std::max(0.,-1.-db(double(stats[i].peak)*stats[i].peak));
-            gain[i]=d.level && std::abs(d.drift)>=.75 ?
+            gain[i]=(!keep||!keep[i]) && d.level && std::abs(d.drift)>=.75 ?
                 std::clamp(-d.drift,-3.,std::min(room,3.)) : 0.;
             double energy=std::pow(10.,stats[i].rms/10)*std::min(double(span),seconds-i*span);
             before+=energy; after+=energy*std::pow(10.,gain[i]/10.);

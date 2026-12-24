@@ -77,6 +77,15 @@ void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,
     get(kAudioUnitProperty_ClassInfo,saved);
     set(sf::settingsID,sf::Settings{});render(1);
     set(kAudioUnitProperty_ClassInfo,saved);CFRelease(saved);render(pow(10.,-.1));
+    struct Legacy {sf::Map map;float amount;int mode;};
+    static_assert(sizeof(Legacy)==offsetof(sf::Settings,keep));
+    Legacy old{st.map,st.amount,st.mode};
+    NSData *payload=[NSData dataWithBytes:&old length:sizeof(old)];
+    NSDictionary *legacy=@{@"sf1":payload};
+    set(kAudioUnitProperty_ClassInfo,(__bridge CFDictionaryRef)legacy);
+    sf::Settings recalled;get(sf::settingsID,recalled);
+    assert(recalled.map.gain[1]==-2&&!recalled.keep[1]);
+    render(pow(10.,-.1));
     set(kAudioUnitProperty_BypassEffect,UInt32(1));render(1);
     set(kAudioUnitProperty_BypassEffect,UInt32(0));position=0;render(1);
     position=12*rate;set(kAudioUnitProperty_HostCallbacks,HostCallbackInfo{});render(1);
@@ -109,6 +118,13 @@ void exercise(AudioComponentFactoryFunction factory,AudioComponentDescription d,
     assert(std::abs(st.map.gain[1]-2)<.01);
     set(sf::settingsID,st);host.playing=true;
     position=15.25*rate;render(pow(10.,st.map.gain[1]/20.));
+    st.toggle(1);assert(st.keep[1]&&!st.map.gain[1]);
+    set(sf::settingsID,st);render(1);
+    get(kAudioUnitProperty_ClassInfo,saved);
+    set(sf::settingsID,sf::Settings{});
+    set(kAudioUnitProperty_ClassInfo,saved);CFRelease(saved);
+    get(sf::settingsID,recalled);assert(recalled.keep[1]);render(1);
+    recalled.toggle(1);assert(recalled.map.gain[1]>1.99);
     position=20*rate;render(1);
     assert(!call(kAudioUnitUninitializeSelect));assert(!u->Close(u));
     printf("PASS track capture, replay, render, state, bypass, seek, missing clock %.0f/%u\n",rate,n);
@@ -147,7 +163,7 @@ void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescripti
     sf::Settings restored;
     bytes=sizeof(restored);
     call(kAudioUnitGetPropertySelect,sf::settingsID,UInt32(0),UInt32(0),(void*)&restored,&bytes);
-    assert(restored.mode==s.mode&&restored.amount==s.amount&&restored.map.ref==s.map.ref&&restored.map.offset==s.map.offset);
+    assert(restored.keep==s.keep&&restored.mode==s.mode&&restored.amount==s.amount&&restored.map.ref==s.map.ref&&restored.map.offset==s.map.offset);
     call(kAudioUnitInitializeSelect);
     auto input=[[AVAudioFile alloc] initForReading:src error:nullptr];
     auto output=[[AVAudioFile alloc] initForReading:dest error:nullptr];
@@ -170,7 +186,7 @@ void compareRender(AudioComponentFactoryFunction factory,AudioComponentDescripti
             double x=((float*)buf.buffers[c].mData)[j];
             assert(std::isfinite(x));
             double dry=a.floatChannelData[c][j];
-            if(!s.amount)assert(x==dry);
+            if(!s.amount||s.keep[int((i+j)/job.rate)/sf::span])assert(x==dry);
             assert(std::abs(x)<=std::max(.89126,std::abs(dry))+.00001);
             peak=std::max(peak,std::abs(x));
             error=std::max(error,std::abs(x-b.floatChannelData[c][j]));
@@ -228,6 +244,7 @@ int main(int argc,char** argv) { @autoreleasepool {
                 }
             }
         }
+        if(trial%2)for(int i=1;i<m.count;i+=4)job.result.toggle(i);
         int moves[6]{};
         for(int i=0;i<m.count;i++){
             auto p=sf::plan(job.result,i);
@@ -239,6 +256,10 @@ int main(int argc,char** argv) { @autoreleasepool {
         compareRender(factory,d,src,dest,job,trial);
         sf::Job check;assert(check.process(dest));
         assert(job.length==check.length && job.rate==check.rate);
+        if(trial%2){
+            assert(job.process(src));
+            for(auto flag:job.result.keep)assert(!flag);
+        }
         sf::Job stop;stop.cancel=true;assert(!stop.process(src));
         puts("PASS file round trip and cancellation");
     }
