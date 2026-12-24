@@ -68,6 +68,11 @@ int main(){@autoreleasepool{
         auto& z=h.result.stats[i];
         z.kick=-20+i;z.snare=-22+i;z.rms=-25;z.peak=.5;z.kicks=z.snares=6;
     }
+    h.result.stats[1].snare=-21.8;
+    h.result.stats[1].kick=-18.4;
+    h.result.select(0);
+    assert([notes(h.result,1) containsString:@"Protect snare"]);
+    h.result.stats[1].snare=-21;h.result.stats[1].kick=-19;
     h.result.select(0);
     [pane trackAction:arm];h.progress.stage=sf::Listening;[pane pollTrack];
     assert([arm.title isEqual:@"Finish"]);[pane trackAction:arm];

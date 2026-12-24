@@ -30,6 +30,9 @@ NSString *notes(const sf::Map& m,int i) {
     if(z.rms < -65)[tags addObject:@"Quiet or silent"];
     if(i==m.ref)[tags addObject:z.usable()?@"Reference":@"Reference • sparse hits"];
     if(std::abs(d.drift)>=.75)[tags addObject:d.drift>0?@"Louder":@"Quieter"];
+    double bound=2*std::min(std::abs(z.kick-r.kick),std::abs(z.snare-r.snare));
+    if(m.gain[i]&&std::abs(d.drift)>bound&&std::abs(std::abs(m.gain[i])-bound)<1e-5)
+        [tags addObject:std::abs(z.kick-r.kick)<std::abs(z.snare-r.snare)?@"Protect kick":@"Protect snare"];
     if(d.snare)[tags addObject:z.crack>r.crack?@"Brighter snare":@"Darker snare"];
     if(d.kick)[tags addObject:z.box>r.box?@"More kick mids":@"Less kick mids"];
     if(d.decay)[tags addObject:z.tail>r.tail?@"Longer bass tail":@"Shorter bass tail"];
@@ -354,7 +357,7 @@ NSString *notes(const sf::Map& m,int i) {
         int h=6+int(21*std::abs(sin(i*1.1)));box(24+5*i,32-h*.5,3,h,mint,1);
     }
     label(@"Stem Fix",60,15,23,pale,true);
-    label(unit?@"LOGIC  /  0.4":@"OFFLINE  /  WAV",176,24,11,mint,true);
+    label(unit?@"LOGIC  /  0.4.1":@"OFFLINE  /  WAV",176,24,11,mint,true);
     NSString *line=active?[NSString stringWithFormat:@"%@   %d%%",status,active->progress.load()]:status;
     [line drawInRect:NSMakeRect(24,52,804,19) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:color(muted)}];
     box(20,82,820,161,0x192333,9);
@@ -439,12 +442,23 @@ NSString *notes(const sf::Map& m,int i) {
     box(20,528,820,1,0x303a49);
     label([NSString stringWithFormat:@"STRENGTH     %.0f%%",100*config.amount],26,542,12,mint,true);
     if(unit){
-        label(@"AUDITION",280,542,11);
+        NSString *path=tracking?@"ANALYSING   /   ORIGINAL":!m.count?@"AWAITING ANALYSIS":
+            !config.amount?@"ORIGINAL   /   ZERO STRENGTH":
+            (config.mode&1)?@"REPAIR SELECTED":@"ORIGINAL SELECTED";
+        label(path,280,542,11,(config.mode&1)&&config.amount&&!tracking&&m.count?mint:amber,true);
         label(@"CAPTURE START",731,542,11);
         label(m.count?[NSString stringWithFormat:@"%.3f s",m.offset]:@"Automatic",731,567,12,mint);
         label(position<0?@"Waiting for host":[NSString stringWithFormat:@"Host  %@",clockText(position)],603,567,12,position<0?amber:muted);
     }else label(@"Click a section, then choose Use as reference. Only rows with enough hits qualify.",271,560,13,pale);
-    label(unit?@"Select Repair and disable Match level before bouncing. Times are relative to the pass.":@"Export applies all enabled corrections to a new 32-bit float WAV.",270,598,12);
+    NSString *tip=@"Export applies all enabled corrections to a new 32-bit float WAV.";
+    if(unit){
+        if(tracking||!m.count)tip=@"The first pass measures track input and leaves it unchanged.";
+        else if(!config.amount)tip=@"Raise Strength to hear a correction.";
+        else if(!(config.mode&1))tip=@"Original is selected. Switch to Repair to hear the proposed changes.";
+        else if(config.mode&2)tip=@"Match level is for comparison. Turn it off before bouncing.";
+        else tip=@"Repair selected. Replay the captured range or bounce in Logic.";
+    }
+    label(tip,270,598,12);
 }
 @end
 
@@ -456,7 +470,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
     SFPane *pane=[[SFPane alloc] initWithUnit:nullptr];
     self.window=[[NSWindow alloc] initWithContentRect:pane.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.4";
+    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.4.1";
     [self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activate];
     if(NSProcessInfo.processInfo.arguments.count==2) {
         NSString *file=NSProcessInfo.processInfo.arguments.lastObject;

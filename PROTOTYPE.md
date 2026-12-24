@@ -1,4 +1,4 @@
-# Stem Fix 0.4 · Apple Silicon preview
+# Stem Fix 0.4.1 · Apple Silicon preview
 
 The same local analysis runs in a stereo AUv2 effect and a standalone Mac app.
 In Logic, analyse playback directly. For standalone use, open a drum stem. WAV is the tested format. The file reader
@@ -22,7 +22,7 @@ copy with possible encoder padding.
 ## Use the insert
 
 Save your project and quit Logic. Double-click Install-Stem-Fix.command beside
-StemFix.component. The installer backs up a signed Stem Fix 0.1.0, 0.2.0 or 0.3.0 in a Backup
+StemFix.component. The installer backs up a signed Stem Fix 0.1.0, 0.2.0, 0.3.0 or 0.4.0 in a Backup
 folder beside the installer, installs the component and runs auval. Keep the
 validation log. To revert, quit Logic, move the new StemFix.component out of
 ~/Library/Audio/Plug-Ins/Components and put the backup there.
