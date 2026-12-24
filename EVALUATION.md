@@ -54,3 +54,19 @@ stable sections, quiet hits, fills and transitions. Listen solo and in mix.
 Score consistency, punch, cymbal damage, pumping and preference including
 ties. Reveal identities only after recording judgements. Investigate any
 regression before adopting defaults. Keep recordings and logs local.
+
+## Paired corruption check
+
+Run `make build/test-recording` followed by
+`build/test-recording "/path/to/stereo.wav"`. Each non-overlapping eight
+second passage is followed in memory by two copies with a known change.
+Set the clean passage as reference. Measure the middle six seconds of the
+first altered copy at 70% with every repair enabled. Level tests compare
+mid energy and width tests compare side energy. The clean control also
+checks both sample planes. Changes smaller than 0.01 dB are ignored in
+counts. The +2 dB side test probes the deliberate dead zone.
+
+Skip partial passages, sparse reference sections and, for side tests,
+references with very little stereo energy. Report sample counts. Repeated
+copies are a diagnostic for sign, magnitude and false positives. Success
+does not establish performance on natural changes or held-out recordings.
