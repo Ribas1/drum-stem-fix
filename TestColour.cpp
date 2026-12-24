@@ -46,6 +46,22 @@ int main(){
             }
             assert(std::abs(db(power/original)+1.5)<.1);
         }
+        for(int hzBand:{65,190}){
+            for(int i=0;i<3;i++){
+                m.stats[i].kick=i?-13:-17;
+                m.stats[i].snare=i?-24:-20;
+            }
+            s.mode=1|Kick|Snare;
+            assert(plan(s,1).kick==-1.5&&plan(s,1).snare==1.5);
+            m.gain[1]=1;assert(!plan(s,1).kick&&!plan(s,1).snare);m.gain[1]=0;
+            Processor fx;double pre=0,post=0;
+            for(int j=0;j<hz;j++){
+                float l=.2*sin(6.283185307*hzBand*j/hz),r=l;pre+=l*l;
+                fx.process(s,hz,10*hz+j,&l,&r,1);
+                post+=l*l;
+            }
+            assert(hzBand==65?db(post/pre)<-1:db(post/pre)>1);
+        }
         Processor dsp;
         for(int mode:{0,1,4,8,9,13}){
             s.mode=mode;float l=.3,r=.1;

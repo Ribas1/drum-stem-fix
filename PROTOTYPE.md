@@ -95,3 +95,12 @@ separately against the medians of populated sections. It favours earlier
 grooves with enough observations. A sparse passage cannot serve as the
 automatic reference when usable sections exist. Select any suitable row
 to override it. Saved maps keep their reference until the next scan.
+
+### Kick and Snare preview
+
+Kick and Snare are independent, optional centre-band controls. A section
+must show a persistent difference in hit levels, and whole-section gain
+must be inactive. The K and S indicators identify eligible sections.
+The detector follows relative energy near 65 and 190 Hz and limits each
+move to 1.5 dB at full strength. Overlapping instruments, bass bleed and
+toms can change the result. These controls do not separate the kit.
