@@ -11,6 +11,22 @@ int main() {
     for(auto& z:candidates)z.snares=0;
     candidates.back().peak=.8;
     assert(sf::chooseReference(candidates)==5);
+    sf::Map proposed;
+    proposed.count=2;proposed.seconds=16;
+    for(int i=0;i<2;i++){
+        auto& z=proposed.stats[i];z.kicks=10;z.snares=5;
+        z.rms=-20;z.kick=-20;z.snare=-20;z.peak=.2;
+    }
+    for(int k=-40;k<=40;k++)for(int s=-40;s<=40;s++){
+        double kick=k*.1,snare=s*.1;
+        proposed.stats[1].kick=-20+kick;proposed.stats[1].snare=-20+snare;
+        proposed.select(0);
+        double g=proposed.gain[1];
+        assert(std::abs(kick+g)<=std::abs(kick)+1e-6);
+        assert(std::abs(snare+g)<=std::abs(snare)+1e-6);
+        if(k*s<=0||std::abs(k-s)>20)assert(g==0);
+        if(k==s&&std::abs(k)>=8)assert(std::abs(g+std::clamp(kick,-3.,3.))<1e-6);
+    }
     sf::Scan scan(48000);
     for(int i=0;i<32*48000;i++) {
         double t=(i%24000)/48000.;
