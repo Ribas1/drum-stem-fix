@@ -3,6 +3,14 @@
 #include <cstdio>
 
 int main() {
+    std::vector<sf::Section> candidates(6);
+    for(auto& z:candidates){z.kick=-16;z.snare=-20;z.kicks=14;z.snares=7;}
+    candidates[0].kick+=3;candidates[0].snare-=3;
+    candidates[1].snares=1;
+    assert(sf::chooseReference(candidates)==2);
+    for(auto& z:candidates)z.snares=0;
+    candidates.back().peak=.8;
+    assert(sf::chooseReference(candidates)==5);
     sf::Scan scan(48000);
     for(int i=0;i<32*48000;i++) {
         double t=(i%24000)/48000.;

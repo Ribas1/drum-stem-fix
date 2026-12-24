@@ -89,3 +89,9 @@ low attacks the trim stays off for 40 ms, ramps in and releases by 230 ms.
 The maximum is 3 dB at full strength. Fast overlapping hits and sustained
 bass leakage can fool the detector. Compare on headphones. EQ and Tail act
 on the centre component of the whole stem, without isolating instruments.
+
+Automatic reference selection scores kick-like and snare-like levels
+separately against the medians of populated sections. It favours earlier
+grooves with enough observations. A sparse passage cannot serve as the
+automatic reference when usable sections exist. Select any suitable row
+to override it. Saved maps keep their reference until the next scan.

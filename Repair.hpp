@@ -67,6 +67,28 @@ struct Map {
         return g==0?1.:std::pow(10.,amount*g/20.);
     }
 };
+inline int chooseReference(const std::vector<Section>& v){
+    // Select a real passage near the typical levels of BOTH hit families.
+    // Avoid a loud kick and a weak snare cancelling in an averaged score.
+    std::vector<double> kicks,snares;
+    for(auto& z:v)if(z.usable()){
+        kicks.push_back(z.kick);snares.push_back(z.snare);
+    }
+    const double k=median(kicks),s=median(snares);
+    int best=0;
+    double score=1e20;
+    for(int i=0;i<int(v.size());i++){
+        auto& z=v[i];
+        if(kicks.empty()){if(z.peak>v[best].peak)best=i;continue;}
+        if(!z.usable())continue;
+        double distance=std::hypot(z.kick-k,z.snare-s);
+        // Prefer earlier established grooves over sparse fills and an outro
+        // with similar levels but an already changed kit.
+        distance+=.35*(4./z.kicks+3./z.snares)+2.*i/v.size();
+        if(distance<score){score=distance;best=i;}
+    }
+    return best;
+}
 inline Map build(const Scan& a,int64_t frames) {
     auto v=sections(a);
     if(v.empty()||frames<1||(frames-1)/a.step+1!=int64_t(a.frames.size()))
@@ -78,19 +100,7 @@ inline Map build(const Scan& a,int64_t frames) {
         auto& p=m.peaks[i*columns/a.frames.size()];
         p=std::max(p,a.frames[i].peak);
     }
-    // Choose the earliest sufficiently populated section near the median level.
-    std::vector<double> levels;
-    for(auto& z:v) if(z.usable()) levels.push_back((z.kick+z.snare)/2);
-    double target=median(levels);
-    int best=0;
-    for(int i=0;i<m.count;i++) {
-        if(levels.empty()) { if(v[i].peak>v[best].peak) best=i; continue; }
-        if(!v[i].usable()) continue;
-        if(!v[best].usable() || std::abs((v[i].kick+v[i].snare)/2-target)<
-                                std::abs((v[best].kick+v[best].snare)/2-target)) best=i;
-        if(std::abs((v[i].kick+v[i].snare)/2-target)<.45) {best=i;break;}
-    }
-    m.select(best);
+    m.select(chooseReference(v));
     if(!m.valid()) throw std::invalid_argument("Invalid analysis");
     return m;
 }
