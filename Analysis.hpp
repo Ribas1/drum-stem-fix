@@ -55,6 +55,9 @@ struct Section {
     float peak=0;
     double rms=-140, width=-140, correlation=0, kick=-140, snare=-140, crack=0, box=0, tail=0;
     int kicks=0,snares=0,tails=0;
+    double peakDB() const {return db(double(peak)*peak);}
+    bool highPeak() const {return peak>=.89125094f;}
+    bool monoRisk() const {return rms>=-65&&correlation<-.1;}
     bool usable() const { return kicks>=4 && snares>=3; }
 };
 inline double median(std::vector<double>& v) {

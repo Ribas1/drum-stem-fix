@@ -22,16 +22,19 @@ NSString *clockText(double t) {
 }
 NSString *notes(const sf::Map& m,int i) {
     const auto& z=m.stats[i];const auto& r=m.stats[m.ref];
-    if(z.rms < -65)return @"Quiet or silent";
-    if(i==m.ref)return z.usable()?@"Reference":@"Reference • sparse hits";
+
     auto d=sf::compare(z,r);
     NSMutableArray *tags=[NSMutableArray array];
+    if(z.highPeak())[tags addObject:z.peak>=1?@"At or above 0 dBFS":@"Low headroom"];
+    if(z.monoRisk())[tags addObject:@"Check mono"];
+    if(z.rms < -65)[tags addObject:@"Quiet or silent"];
+    if(i==m.ref)[tags addObject:z.usable()?@"Reference":@"Reference • sparse hits"];
     if(std::abs(d.drift)>=.75)[tags addObject:d.drift>0?@"Louder":@"Quieter"];
     if(d.snare)[tags addObject:z.crack>r.crack?@"Brighter snare":@"Darker snare"];
     if(d.kick)[tags addObject:z.box>r.box?@"More kick mids":@"Less kick mids"];
     if(d.decay)[tags addObject:z.tail>r.tail?@"Longer bass tail":@"Shorter bass tail"];
     if(d.width)[tags addObject:z.width>r.width?@"Wider":@"Narrower"];
-    if(d.phase)[tags addObject:@"Check mono"];
+
     if(!tags.count) return z.usable()?@"No large shift":@"Sparse hits";
     return [tags componentsJoinedByString:@"  ·  "];
 }
@@ -333,12 +336,12 @@ NSString *notes(const sf::Map& m,int i) {
 }
 - (void)copyReport:(id)sender {
     auto& m=config.map;
-    NSMutableString *s=[NSMutableString stringWithFormat:@"Stem Fix • Reference %@ • %.0f%% strength\nStart\tRMS dBFS\tKick-like\tSnare-like\tSide dB\tCorrelation\tGain dB\t320 Hz dB\t3300 Hz dB\tSide trim dB\tMax tail trim dB\tKick band dB\tSnare band dB\tReview\n",clockText(m.ref*8),100*config.amount];
+    NSMutableString *s=[NSMutableString stringWithFormat:@"Stem Fix • Reference %@ • %.0f%% strength\nStart\tPeak dBFS\tRMS dBFS\tKick-like\tSnare-like\tSide dB\tCorrelation\tGain dB\t320 Hz dB\t3300 Hz dB\tSide trim dB\tMax tail trim dB\tKick band dB\tSnare band dB\tProtected\tReview\n",clockText(m.ref*8),100*config.amount];
     if(unit)[s insertString:[NSString stringWithFormat:@"Project start of captured pass: %.3f s. Times below are relative.\n",m.offset] atIndex:0];
     for(int i=0;i<m.count;i++){
         auto& z=m.stats[i];
         auto p=sf::plan(config,i);
-        [s appendFormat:@"%@\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\n",clockText(i*8),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,p.kick*config.amount,p.snare*config.amount,config.keep[i]?@"Keep original":notes(m,i)];
+        [s appendFormat:@"%@\t%.2f\t%.1f\t%d\t%d\t%.1f\t%.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%+.2f\t%@\t%@\n",clockText(i*8),z.peakDB(),z.rms,z.kicks,z.snares,z.width,z.correlation,m.gain[i]*config.amount,p.box*config.amount,p.crack*config.amount,p.side*config.amount,p.tail*config.amount,p.kick*config.amount,p.snare*config.amount,config.keep[i]?@"Yes":@"No",notes(m,i)];
     }
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];
@@ -351,7 +354,7 @@ NSString *notes(const sf::Map& m,int i) {
         int h=6+int(21*std::abs(sin(i*1.1)));box(24+5*i,32-h*.5,3,h,mint,1);
     }
     label(@"Stem Fix",60,15,23,pale,true);
-    label(unit?@"LOGIC  /  0.3":@"OFFLINE  /  WAV",176,24,11,mint,true);
+    label(unit?@"LOGIC  /  0.4":@"OFFLINE  /  WAV",176,24,11,mint,true);
     NSString *line=active?[NSString stringWithFormat:@"%@   %d%%",status,active->progress.load()]:status;
     [line drawInRect:NSMakeRect(24,52,804,19) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:color(muted)}];
     box(20,82,820,161,0x192333,9);
@@ -382,7 +385,7 @@ NSString *notes(const sf::Map& m,int i) {
             else if(i==m.ref)box(x,91,w,127,0x16483f);
             else if(i==selected)box(x,91,w,127,0x344962);
             auto d=sf::compare(m.stats[i],m.stats[m.ref]);
-            if(d.width||d.snare||d.kick||d.phase||d.decay)box(x,91,std::max(1.,w-1),3,amber);
+            if(m.stats[i].highPeak()||m.stats[i].monoRisk()||d.width||d.snare||d.kick||d.phase||d.decay)box(x,91,std::max(1.,w-1),3,amber);
         }
         float top=.00001;
         for(float p:m.peaks)top=std::max(top,p);
@@ -401,10 +404,22 @@ NSString *notes(const sf::Map& m,int i) {
         if(unit&&position>=0&&position>=m.offset&&position<m.offset+m.seconds)
             box(30+(position-m.offset)*scale,90,1,127,0xffffff);
         label(@"00:00",30,220,11);label(@"Gain curve",188,220,11,mint,true);
-        label(@"Tone / stereo cue",301,220,11,amber,true);
+        label(@"Review cue",301,220,11,amber,true);
         label([NSString stringWithFormat:@"%d of %d sections adjusted",adjustments,m.count],470,220,11);
         label(clockText(m.seconds),789,220,11);
         label([NSString stringWithFormat:@"Ref %@    •    Selected %@",clockText(m.ref*8),clockText(selected*8)],514,258,12,pale);
+        auto p=sf::plan(config,selected);
+        auto& current=m.stats[selected];
+        NSMutableString *detail=[NSMutableString stringWithFormat:@"Peak %.1f dBFS    •    Correlation %+.2f",current.peakDB(),current.correlation];
+        auto add=[&](NSString *name,double db){
+            if(db&&config.amount)[detail appendFormat:@"    %@ %+.1f",name,db*config.amount];
+        };
+        if(config.keep[selected])[detail appendString:@"    •    Original preserved"];
+        else{
+            add(@"Gain",m.gain[selected]);add(@"K",p.kick);add(@"S",p.snare);
+            add(@"320 Hz",p.box);add(@"3.3 kHz",p.crack);add(@"Side",p.side);add(@"Tail",p.tail);
+        }
+        label(detail,31,282,11,current.highPeak()||current.monoRisk()?amber:muted);
         label(@"START",31,298,11);label(@"RMS",102,298,11);label(@"HITS   K / S",180,298,11);
         label(@"GAIN",278,298,11);label(@"LISTEN FOR   /   ESTIMATES",364,298,11);
         for(int i=first;i<std::min(m.count,first+7);i++){
@@ -441,7 +456,7 @@ NSString *notes(const sf::Map& m,int i) {
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
     SFPane *pane=[[SFPane alloc] initWithUnit:nullptr];
     self.window=[[NSWindow alloc] initWithContentRect:pane.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.3";
+    self.window.releasedWhenClosed=NO;self.window.contentView=pane;self.window.title=@"Stem Fix   /   0.4";
     [self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activate];
     if(NSProcessInfo.processInfo.arguments.count==2) {
         NSString *file=NSProcessInfo.processInfo.arguments.lastObject;
