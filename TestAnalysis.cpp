@@ -20,6 +20,11 @@ int main() {
         assert(drop.level && std::abs(drop.drift+6.0206)<.02);
         assert(sf::compare(v[3],v[0]).phase);
     }
+    sf::Section peak;
+    peak.peak=.88;assert(!peak.highPeak());
+    peak.peak=1;assert(peak.highPeak()&&peak.peakDB()==0);
+    peak.correlation=-.8;assert(!peak.monoRisk());
+    peak.rms=-20;assert(peak.monoRisk());
     sf::Scan silent(48000);
     silent.add(0,0); silent.flush();
     assert(!sf::sections(silent).front().usable());

@@ -1,4 +1,4 @@
-# Stem Fix 0.3 · Apple Silicon preview
+# Stem Fix 0.4 · Apple Silicon preview
 
 The same local analysis runs in a stereo AUv2 effect and a standalone Mac app.
 In Logic, analyse playback directly. For standalone use, open a drum stem. WAV is the tested format. The file reader
@@ -22,7 +22,7 @@ copy with possible encoder padding.
 ## Use the insert
 
 Save your project and quit Logic. Double-click Install-Stem-Fix.command beside
-StemFix.component. The installer backs up a signed Stem Fix 0.1.0 or 0.2.0 in a Backup
+StemFix.component. The installer backs up a signed Stem Fix 0.1.0, 0.2.0 or 0.3.0 in a Backup
 folder beside the installer, installs the component and runs auval. Keep the
 validation log. To revert, quit Logic, move the new StemFix.component out of
 ~/Library/Audio/Plug-Ins/Components and put the backup there.
@@ -114,3 +114,9 @@ restores the previous selection settings. Live changes ramp for 10 ms.
 Match level can still attenuate an entire audition, so turn it off before
 bouncing. A new analysis clears all protected areas. The insert reads older
 settings, but projects saved with the new section mask require the new build.
+
+Select a row to see the input sample peak, correlation and proposed trims
+in dB. A low-headroom cue starts at -1 dBFS. A sample at or above 0 dBFS
+deserves inspection but cannot prove clipping. Check mono indicates negative
+correlation below -0.1 in an active section. These warnings remain visible
+in the copied report for protected areas. There is no automatic de-clipping.
