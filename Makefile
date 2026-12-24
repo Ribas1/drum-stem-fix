@@ -50,7 +50,7 @@ package: all test
 	ditto $(AU) build/Preview/StemFix.component
 	cp PROTOTYPE.md Install-Stem-Fix.command build/Preview/
 	chmod +x build/Preview/Install-Stem-Fix.command
-	ditto -c -k --keepParent build/Preview build/StemFix-0.4.zip
+	ditto -c -k --keepParent build/Preview build/StemFix-0.4.1.zip
 
 build/test-recording: TestRecording.mm $(HEADERS)
 	mkdir -p build
