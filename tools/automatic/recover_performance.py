@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 
+from .crash_detection import apply as detect_crashes
 from .recovery import refine, timing_review, cymbal_review, tom_review
 
 
@@ -18,7 +19,8 @@ def read_audio(path):
     return x
 
 
-def recover(source, events, dest, *, clean=None, preserved=(), dynamics=True):
+def recover(source, events, dest, *, clean=None, preserved=(), dynamics=True,
+            crash_notes=(49,49)):
     """Write a new take. Keep input drafts and existing takes intact."""
     dest = Path(dest)
     if dest.exists():
@@ -26,7 +28,10 @@ def recover(source, events, dest, *, clean=None, preserved=(), dynamics=True):
     original = read_audio(source)
     preclean = None if clean is None else read_audio(clean)
     rows,log = refine(original,events,dynamics,clean=preclean,preserved=preserved)
-    files = {'events':rows,'decisions':log,'timing-review':timing_review(rows),
+    hits = []
+    if crash_notes is not None:
+        rows,hits = detect_crashes(original,preclean,rows,preserved,crash_notes)
+    files = {'crash-detection':hits,'events':rows,'decisions':log,'timing-review':timing_review(rows),
              'cymbal-review':cymbal_review(rows),'tom-review':tom_review(original,rows)}
     payload = {name:json.dumps(data,default=lambda n:n.item(),allow_nan=False)
                for name,data in files.items()}
@@ -44,7 +49,9 @@ if __name__=='__main__':
     parser.add_argument('--clean',type=Path)
     parser.add_argument('--report',type=Path,help='Source-aware report containing preserved pad times')
     parser.add_argument('--no-dynamics',action='store_true')
+    parser.add_argument('--no-crash-detection',action='store_true')
     args = parser.parse_args()
     pads = json.loads(args.report.read_text())['pads'] if args.report else ()
     recover(args.source,json.loads(args.events.read_text()),args.dest,clean=args.clean,
-            preserved=pads,dynamics=not args.no_dynamics)
+            preserved=pads,dynamics=not args.no_dynamics,
+            crash_notes=None if args.no_crash_detection else (49,49))
