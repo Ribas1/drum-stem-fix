@@ -6,6 +6,7 @@ from scipy.io import wavfile
 from .cymbal_balance import balance
 from .evidence import measure
 from .dynamics import match
+from .cymbal_match import analyse, select
 from .transcription_audit import audit, features, shortlist
 from .performance import refine
 from .recover_performance import read_audio
@@ -17,7 +18,7 @@ def save(path, data):
 
 
 def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(49,49),
-        preserved=(), articulation_model=None, reviewed=()):
+        preserved=(), articulation_model=None, reviewed=(), cymbal_bank=None):
     """Run in a new directory. No prior song drafts or target files as inputs."""
     source,dest = Path(source),Path(dest)
     dest.mkdir(parents=True,exist_ok=False)
@@ -49,13 +50,32 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
     buses = bounce(dest,events)
     if isinstance(buses,dict) and 'cymbal_buses' in buses:
         kit = buses['cymbal_buses']
+        layers = list(kit['crashes']) if cymbal_bank else kit['crashes']
         matched,changes = balance(
             original,kit['mix'],kit['hats'],
-            events,kit['crashes'],preserved)
+            events,layers,preserved)
         save(dest/'cymbal-balance.json',changes)
         if 'instrument_buses' in kit:
             matched,edits = match(original,matched,events,kit['instrument_buses'],preserved)
             save(dest/'dynamics.json',edits)
+        if cymbal_bank:
+            ranking = analyse(original,read_audio(clean_path) if clean_path.exists() else original,
+                              events,cymbal_bank,preserved)
+            trims = {(c['ms'],c['note']):c['db'] for c in changes if c['voice']=='crash'}
+            isolated = {(t,n):x*10**(trims.get((t,n),0)/20) for t,n,x in layers}
+            isolated.update(kit.get('post_gain_layers',{}))
+            reference = kit.get('reference',original)
+            matched,events,decisions = select(reference,matched,events,isolated,
+                                              cymbal_bank,ranking,preserved)
+            save(dest/'cymbal-ranking.json',ranking)
+            save(dest/'cymbal-selection.json',decisions)
+            save(dest/'events.json',events)
+            # The older audit groups cymbals into four broad classes.
+            proxy = {'closed hat':42,'open hat':46,'partial hat':46,'ride':51,
+                     'crash':49,'splash':49,'China':49}
+            coarse = {n:proxy[f] for (n,_),(f,_,_) in cymbal_bank.items() if f in proxy}
+            mapped = [(t,coarse.get(n,n),z) for t,n,z in events]
+            save(dest/'audit.json',audit(raw,clean,mapped,articulation_model,preserved))
         # Float output leaves headroom management to the host.
         wavfile.write(dest/'Balanced-Drums.wav',48000,matched.astype('f'))
     return events
