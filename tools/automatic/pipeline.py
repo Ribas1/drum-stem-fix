@@ -126,3 +126,21 @@ def full_midi(dest, source, clean, hybrid, events, observations, bank, bounce_mi
     save(dest/'comparison.json',scores)
     wavfile.write(dest/'Full-MIDI.wav',48000,final.astype('f'))
     return rows
+
+
+def refine_decay(dest,source,baseline,rows,bank,bounce_midi,gain=1.,protected=()):
+    """M25 with a frozen M24 reference and matching MIDI-only renderer."""
+    from .cymbal_decay import propose,assess,retain
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    trial,changes = propose(source,baseline,rows,bank,gain,protected)
+    checks = assess(source,baseline,bounce_midi(trial)*gain,changes)
+    final = retain(rows,checks)
+    audio = bounce_midi(final)*gain
+    review = assess(source,baseline,audio,[r for r in changes
+                                          if (r['ms'],*r['new']) in final])
+    save(dest/'trial.json',checks)
+    save(dest/'review.json',review)
+    save(dest/'events.json',final)
+    wavfile.write(dest/'Full-MIDI.wav',48000,audio.astype('f'))
+    return final
