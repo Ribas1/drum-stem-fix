@@ -92,6 +92,22 @@ def detect(raw,clean):
         if buried(evidence(raw,t),ref) and buried(evidence(clean,t),other):
             h['masked'] = True
     masked_attacks(raw,clean,hits,ref,other)
+    # Do not mistake a second independent attack for a delayed tail.
+    peaks = onsets(raw)
+    for index,t in enumerate(peaks):
+        if index+1<len(peaks) and peaks[index+1]-t<215:
+            continue
+        if not (split_decay(raw,t,ref) and split_decay(clean,t,other)):
+            continue
+        near = next((h for h in hits if abs(h['ms']-t)<110),None)
+        if near is not None:
+            if abs(near['ms']-t)<=40:
+                near['split_decay'] = True
+            continue
+        x = evidence(raw,t)
+        hits.append(dict(ms=t,score=round(x['lift'],2),pan=x['pan'],
+                         level=x['level'],split_decay=True,
+                         velocity=int(np.clip(round(99+2*(x['level']-ref)),65,116))))
     return sorted(hits,key=lambda h:h['ms'])
 
 
@@ -111,7 +127,7 @@ def confident(p,hit,ref):
     # A stereo swell without a comparable direct transient can be a return.
     if x['lift']-x['attack']>12 and x['attack']<4:
         return False
-    return bool(strong or masked or growing or direct or hit.get('swell') or hit.get('masked'))
+    return bool(strong or masked or growing or direct or hit.get('swell') or hit.get('masked') or hit.get('split_decay'))
 
 
 def recover(raw,clean,events,pads=(),notes=(49,49)):
@@ -198,3 +214,21 @@ def masked_attacks(raw, clean, hits, ref, other):
                                  level=x['level'],masked=True,
                                  velocity=int(np.clip(round(99+2*(x['level']-ref)),65,116))))
                 break
+
+
+def split_decay(p, t, ref):
+    """Check whether the highest band fades while the stereo body persists."""
+    i = round(t/10)-1
+    if i<17 or i+24>len(p):
+        return False
+    x = evidence(p,t)
+    if not x or x['attack']<5 or x['lift']<4 or abs(x['pan'])>9:
+        return False
+    a,b,c = (p[i+l:i+r,2].mean(0) for l,r in [(0,4),(7,15),(16,24)])
+    body = db(b[:2].sum())
+    change = db(c[:2].sum())-body
+    tilt = db(c[2])-db(c[:2].sum())
+    spread = db(b[2])-body-tilt
+    return (body>=max(-82,ref-9) and body-db(a[:2].sum())>-.5
+            and -1.6<=change<=2.8 and -22<tilt<-4 and spread>=1.8
+            and -7<=x['width']<=-1.6 and x['rise']>2)
