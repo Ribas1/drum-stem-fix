@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import numpy as np
+from scipy.io import wavfile
+from .cymbal_balance import balance
 from .evidence import measure
 from .performance import refine
 from .recover_performance import read_audio
@@ -34,5 +36,13 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
             events,preserved,crash_notes)
         save(dest/'crash-detection.json',hits)
     save(dest/'events.json',events)
-    bounce(dest,events)
+    buses = bounce(dest,events)
+    if isinstance(buses,dict) and 'cymbal_buses' in buses:
+        kit = buses['cymbal_buses']
+        matched,changes = balance(
+            read_audio(dest/'draft/Original-Drums.wav'),kit['mix'],kit['hats'],
+            events,kit['crashes'],preserved)
+        save(dest/'cymbal-balance.json',changes)
+        # Float output leaves headroom management to the host.
+        wavfile.write(dest/'Balanced-Drums.wav',48000,matched.astype('f'))
     return events
