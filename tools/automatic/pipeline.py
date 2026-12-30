@@ -162,3 +162,23 @@ def source_match(dest,source,rows,bank,bounce_bus,examples=(),protected=()):
     np.savez_compressed(dest/'transfer.npz',**params)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return updated
+
+
+def refine_cymbals(dest,source,base,shell,rows,bank,bounce_metal,gain=1.,protected=()):
+    """M27. Base and shell are frozen aligned M26 renders at listening gain."""
+    from . import cymbal_audit as review
+    from .cymbal_transfer import match as transfer
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    edits = review.propose(source,base,shell,rows,bank,gain,protected)
+    trial_rows = review.apply(rows,edits)
+    if edits:
+        metal = bounce_metal([r for r in trial_rows if r[1] not in context.SHELL])
+        trial,_ = transfer(source,shell,metal,trial_rows,protected)
+    else:
+        trial = base
+    audio,final,report = review.verify(source,base,trial,rows,edits)
+    save(dest/'events.json',final)
+    save(dest/'audit.json',report)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return final
