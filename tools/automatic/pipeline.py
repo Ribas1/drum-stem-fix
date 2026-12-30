@@ -93,3 +93,36 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
     elif source_cymbals:
         raise ValueError('Source cymbals require a baseline bus')
     return events
+
+
+def full_midi(dest, source, clean, hybrid, events, observations, bank, bounce_midi,
+              gain=1., protected=()):
+    """M24 second pass. bounce_midi receives only MIDI rows and returns stereo."""
+    from .cymbal_midi import refit,retain,compare,audit_pairs
+    from .recovery import validate
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    validate(source,events)
+    validate(clean,[])
+    if source.shape!=clean.shape:
+        raise ValueError('Unaligned source views')
+    def render(rows):
+        audio = bounce_midi(rows)*gain
+        validate(audio,[])
+        if audio.shape!=source.shape:
+            raise ValueError('Unaligned bounce')
+        return audio
+    control = render(events)
+    proposed,changes = refit(context.frames(source),context.frames(clean),
+                             events,observations,bank,gain,protected)
+    trial = render(proposed)
+    rows,decisions = retain(source,hybrid,control,trial,events,changes)
+    final = render(rows)
+    scores = compare(source,dict(control=control,hybrid=hybrid,full_midi=final))
+    save(dest/'pair-audit.json',audit_pairs(source,rows,observations,bank,gain))
+    save(dest/'proposals.json',changes)
+    save(dest/'decisions.json',decisions)
+    save(dest/'events.json',rows)
+    save(dest/'comparison.json',scores)
+    wavfile.write(dest/'Full-MIDI.wav',48000,final.astype('f'))
+    return rows
