@@ -87,6 +87,11 @@ def detect(raw,clean):
                                      level=x['level'],swell=True,
                                      velocity=int(np.clip(round(99+2*(x['level']-ref)),65,116))))
                 break
+    for h in hits:
+        t = h['ms']
+        if buried(evidence(raw,t),ref) and buried(evidence(clean,t),other):
+            h['masked'] = True
+    masked_attacks(raw,clean,hits,ref,other)
     return sorted(hits,key=lambda h:h['ms'])
 
 
@@ -106,7 +111,7 @@ def confident(p,hit,ref):
     # A stereo swell without a comparable direct transient can be a return.
     if x['lift']-x['attack']>12 and x['attack']<4:
         return False
-    return bool(strong or masked or growing or direct or hit.get('swell'))
+    return bool(strong or masked or growing or direct or hit.get('swell') or hit.get('masked'))
 
 
 def recover(raw,clean,events,pads=(),notes=(49,49)):
@@ -164,3 +169,32 @@ def overlap(p,t,ref):
             and abs(x['pan'])<=10 and -22<=x['bright']<=-7
             and x['rise']>=1.35 and x['attack']>=-.8 and x['hold']>=-1.4
             and x['bloom']>=0 and x['floor']>=ref-9 and x['lift']>=-.4)
+
+
+def buried(x, ref):
+    """A direct hit can temporarily narrow the stereo image over a loud tail."""
+    return (x is not None and x['floor'] >= ref-6 and x['level'] >= max(-80, ref-5)
+            and x['attack'] >= 3 and x['bloom'] >= 1.5 and x['hold'] >= -2.5
+            and x['rise'] >= .65 and -6 <= x['width'] <= -1.6
+            and -20 <= x['bright'] <= -7 and abs(x['pan']) <= 7)
+
+
+def masked_attacks(raw, clean, hits, ref, other):
+    """Use a separate direct onset search, without lowering the stereo gate."""
+    p = raw[:,:2].mean(1).sum(1,keepdims=True)
+    rise = db(_mean(p,3)[5:,0])-db(_mean(p,5)[:-3,0])
+    peaks = find_peaks(rise, height=2.5, distance=10, prominence=2)[0]
+    for i in peaks:
+        peak = int(i+6)*10
+        for t in (peak,peak-10,peak+10):
+            if any(abs(h['ms']-t)<110 for h in hits):
+                continue
+            x = evidence(raw,t)
+            if not buried(x,ref):
+                continue
+            y = evidence(clean,t)
+            if buried(y,other) and abs(x['pan']-y['pan']) < 2:
+                hits.append(dict(ms=t,score=round(x['attack'],2),pan=x['pan'],
+                                 level=x['level'],masked=True,
+                                 velocity=int(np.clip(round(99+2*(x['level']-ref)),65,116))))
+                break
