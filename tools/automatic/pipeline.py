@@ -144,3 +144,21 @@ def refine_decay(dest,source,baseline,rows,bank,bounce_midi,gain=1.,protected=()
     save(dest/'events.json',final)
     wavfile.write(dest/'Full-MIDI.wav',48000,audio.astype('f'))
     return final
+
+
+def source_match(dest,source,rows,bank,bounce_bus,examples=(),protected=()):
+    """M26. Host renders isolated buses with fixed gain and alignment."""
+    from .cymbal_transfer import identify, match as transfer
+    from .recovery import validate
+    validate(source,rows)
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    shell = bounce_bus([r for r in rows if r[1] in context.SHELL])
+    updated,report = identify(source,shell,rows,bank,protected,examples)
+    metal = bounce_bus([r for r in updated if r[1] not in context.SHELL])
+    audio,params = transfer(source,shell,metal,updated,protected)
+    save(dest/'events.json',updated)
+    save(dest/'identification.json',report)
+    np.savez_compressed(dest/'transfer.npz',**params)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return updated
