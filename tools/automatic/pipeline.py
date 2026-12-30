@@ -6,6 +6,7 @@ from scipy.io import wavfile
 from .cymbal_balance import balance
 from .evidence import measure
 from .dynamics import match
+from . import cymbal_context as context
 from .cymbal_match import analyse, select
 from .transcription_audit import audit, features, shortlist
 from .performance import refine
@@ -18,8 +19,11 @@ def save(path, data):
 
 
 def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(49,49),
-        preserved=(), articulation_model=None, reviewed=(), cymbal_bank=None):
+        preserved=(), articulation_model=None, reviewed=(), cymbal_bank=None,
+        source_cymbals=False):
     """Run in a new directory. No prior song drafts or target files as inputs."""
+    if source_cymbals and not cymbal_bank:
+        raise ValueError('Source cymbals require a calibrated kit')
     source,dest = Path(source),Path(dest)
     dest.mkdir(parents=True,exist_ok=False)
     transcribe(source,dest/'draft')
@@ -58,7 +62,15 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
         if 'instrument_buses' in kit:
             matched,edits = match(original,matched,events,kit['instrument_buses'],preserved)
             save(dest/'dynamics.json',edits)
-        if cymbal_bank:
+        if source_cymbals:
+            reference = kit.get('reference',original)
+            a = context.frames(reference)
+            b = context.frames(read_audio(clean_path)) if clean_path.exists() else a
+            observations = context.identify(a,b,events,context.dictionary(cymbal_bank),reference)
+            matched,phase = context.preserve(reference,matched,a,b,events,observations,preserved)
+            save(dest/'cymbal-context.json',observations)
+            np.save(dest/'cymbal-phase.npy',phase.astype('uint8'))
+        elif cymbal_bank:
             ranking = analyse(original,read_audio(clean_path) if clean_path.exists() else original,
                               events,cymbal_bank,preserved)
             trims = {(c['ms'],c['note']):c['db'] for c in changes if c['voice']=='crash'}
@@ -78,4 +90,6 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
             save(dest/'audit.json',audit(raw,clean,mapped,articulation_model,preserved))
         # Float output leaves headroom management to the host.
         wavfile.write(dest/'Balanced-Drums.wav',48000,matched.astype('f'))
+    elif source_cymbals:
+        raise ValueError('Source cymbals require a baseline bus')
     return events
