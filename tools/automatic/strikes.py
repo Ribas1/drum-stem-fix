@@ -92,6 +92,16 @@ def _solve(matrix, gram, target):
     return weights
 
 
+def _target(x, i, scale):
+    bg = np.median(x[_STEPS < -5], axis=0)
+    fresh = np.maximum(x[_STEPS >= -5] ** _POWER[i] - bg**_POWER[i], 0.)
+    target = fresh.ravel()
+    # Bound normalization when the window is mostly a continuing tail.
+    noise = np.linalg.norm((x[_STEPS < -5]) ** _POWER[i])
+    target /= max(np.linalg.norm(target), (.05*scale)**_POWER[i], 1.15*noise)
+    return target
+
+
 def detect(models, clip):
     """Return (relative ms, family, strength) for candidate toms and cymbals."""
     if not models:
@@ -104,13 +114,7 @@ def detect(models, clip):
         return []
     hits = []
     for i, keys, matrix, gram in models:
-        x = feats[i]
-        bg = np.median(x[_STEPS < -5], axis=0)
-        fresh = np.maximum(x[_STEPS >= -5] ** _POWER[i] - bg**_POWER[i], 0.)
-        target = fresh.ravel()
-        # Bound normalization when the window is mostly a continuing tail.
-        noise = np.linalg.norm((x[_STEPS < -5]) ** _POWER[i])
-        target /= max(np.linalg.norm(target), (.05*scale)**_POWER[i], 1.15*noise)
+        target = _target(feats[i], i, scale)
         weights = _solve(matrix, gram, target)
         for j in np.flatnonzero(weights):
             ms, name = keys[j]
@@ -120,7 +124,7 @@ def detect(models, clip):
     return _combine(hits)
 
 
-def _combine(hits):
+def _combine(hits, repeat_penalty=.12):
     """Pool neighboring bins for one family before judging repeated attacks."""
     out = []
     for family in sorted({h[1] for h in hits}):
@@ -132,7 +136,7 @@ def _combine(hits):
             remaining = [(t, v) for t, v in remaining if abs(t-center) > 16]
             total = sum(v for t, v in cluster)
             offset = round(sum(t*v for t, v in cluster) / total)
-            score = total - .12 * peak
+            score = total - repeat_penalty * peak
             peak = max(peak, total)
             if score > 0:
                 out.append((offset, family, score))
@@ -144,12 +148,15 @@ def _near(times, ms, tolerance=16):
     return i < len(times) and times[i] <= ms+tolerance
 
 
-def review(source, rows, labels, models, *, extra=(), protected=(), threshold=.30):
+def review(source, rows, labels, models, *, extra=(), protected=(), threshold=.30,
+           detector=None):
     """List unmapped evidence only. Protected ranges use inclusive integer ms.
 
     Extra anchors can come from instrument_audit.scan. Boundary anchors without
     160 ms of context on each side are reported separately.
     """
+    if detector is None:
+        detector = detect
     rows = list(rows)
     validate(source, rows)
     if not models or not np.isfinite(threshold) or threshold < 0:
@@ -172,7 +179,7 @@ def review(source, rows, labels, models, *, extra=(), protected=(), threshold=.3
         if i < 7680 or i+7680 > len(source):
             skipped.append(anchor)
             continue
-        for offset, family, strength in detect(models, source[i-7680:i+7680]):
+        for offset, family, strength in detector(models, source[i-7680:i+7680]):
             ms = anchor + offset
             if strength <= threshold or any(a-16 <= ms <= b+16 for a, b in ranges):
                 continue
