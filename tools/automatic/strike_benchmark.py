@@ -71,14 +71,18 @@ def _scene(rng, sample, metal, index):
     return x
 
 
-def observations(bank, labels, cases):
+def observations(bank, labels, cases, *, include_attack=False):
+    if include_attack:
+        from . import attack_fit
+        attack = attack_fit.prepare(bank, labels)
     old = wash.prepare(bank, labels)
     new = strikes.prepare(bank, labels)
     for kind, delay, x, truth in cases:
         scores, _ = wash.recognize(old, x)
         baseline = [(0, k, v) for k, v in scores.items()
                     if k not in ('kick', 'snare', 'unknown')]
-        yield kind, delay, truth, baseline, strikes.detect(new, x)
+        row = kind, delay, truth, baseline, strikes.detect(new, x)
+        yield row + (attack_fit.detect(attack, x),) if include_attack else row
 
 
 def _matches(truth, predicted, tolerance):
@@ -101,8 +105,10 @@ def measure(rows, threshold=.15, tolerance=12, *, by_voice=False):
     if not np.isfinite(threshold) or threshold < 0 or not np.isfinite(tolerance) or tolerance < 0:
         raise ValueError('Expected finite nonnegative threshold and tolerance')
     result = defaultdict(Counter)
-    for kind, delay, truth, old, new in rows:
-        for version, candidates in [('M36', old), ('M37', new)]:
+    for kind, delay, truth, *versions in rows:
+        if len(versions) not in (2, 3):
+            raise ValueError('Expected M36, M37 and optionally M38')
+        for version, candidates in zip(('M36', 'M37', 'M38'), versions):
             found = [(t, name) for t, name, score in candidates if score > threshold]
             matches = _matches(truth, found, tolerance)
             if by_voice:
@@ -127,15 +133,20 @@ def measure(rows, threshold=.15, tolerance=12, *, by_voice=False):
     return dict(result)
 
 
-def run(seed=631):
+def run(seed=631, *, include_attack=False):
     bank, labels, sample = synthetic(seed)
-    return measure(observations(bank, labels, trials(labels, sample, seed+1)))
+    return measure(observations(bank, labels, trials(labels, sample, seed+1),
+                                include_attack=include_attack))
 
 
-def review_check(seed=65283, threshold=.30):
+def review_check(seed=65283, threshold=.30, *, use_attack=False):
     """Test omissions and protected intervals in a minute of irregular impulses."""
     bank, labels, sample = synthetic(seed)
-    models = strikes.prepare(bank, labels)
+    if use_attack:
+        from . import attack_fit as detector
+    else:
+        detector = strikes
+    models = detector.prepare(bank, labels)
     rng = np.random.default_rng(seed)
     source = np.zeros((48000*60, 2), dtype='f')
     rows, truth = [], []
@@ -167,7 +178,8 @@ def review_check(seed=65283, threshold=.30):
 
     before, draft = source.copy(), rows.copy()
     found, skipped = strikes.review(source, rows, labels, models,
-                                     threshold=threshold, protected=protected)
+                                     threshold=threshold, protected=protected,
+                                     detector=detector.detect)
     if not np.array_equal(source, before) or rows != draft:
         raise AssertionError('Review changed the source or draft')
     if any(a-16 <= t <= b+16 for t, _, _ in found for a, b in protected):
