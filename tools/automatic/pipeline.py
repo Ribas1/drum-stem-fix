@@ -202,3 +202,23 @@ def identify_cymbals(dest,source,base,shell,rows,bank,bounce_metal,protected=(),
     save(dest/'audit.json',report)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return final
+
+
+def sequence_cymbals(dest,source,base,shell,rows,bank,bounce_metal,protected=()):
+    """M29. Compare isolated performance and production alternatives."""
+    from . import cymbal_sequence as seq
+    from .cymbal_transfer import match as transfer
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    edits = seq.plan(source,base,shell,rows,bank,protected)
+    trial_rows = seq.apply(rows,edits)
+    if any(e['old']!=e['new'] for e in edits):
+        metal = bounce_metal([r for r in trial_rows if r[1] not in context.SHELL])
+        trial,_ = transfer(source,shell,metal,trial_rows,protected)
+    else:
+        trial = base
+    audio,final,report = seq.review(source,base,shell,trial,rows,edits)
+    save(dest/'events.json',final)
+    save(dest/'audit.json',report)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return final
