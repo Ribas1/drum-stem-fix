@@ -283,3 +283,16 @@ def phrase_cymbals(dest,source,base,shell,rows,labels,bounce_metal,protected=(),
     save(dest/'regressions.json',checks)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return final
+
+
+def phrase_audio(dest,source,base,shell,rows,groups,cases=(),protected=()):
+    """M33 takes all phrase observations, including unchanged M32 paths."""
+    from .phrase_audio import process
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    audio,report,checks = process(source,base,shell,rows,groups,cases,protected)
+    save(dest/'events.json',rows)
+    save(dest/'audit.json',report)
+    save(dest/'regressions.json',checks)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return rows
