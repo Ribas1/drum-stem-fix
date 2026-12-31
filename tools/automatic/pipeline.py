@@ -182,3 +182,23 @@ def refine_cymbals(dest,source,base,shell,rows,bank,bounce_metal,gain=1.,protect
     save(dest/'audit.json',report)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return final
+
+
+def identify_cymbals(dest,source,base,shell,rows,bank,bounce_metal,protected=(),previous=None):
+    """M28. Choose MIDI from normalized evidence before the production pass."""
+    from . import cymbal_identity as identity
+    from .cymbal_transfer import match as transfer
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    edits = identity.select(source,base,shell,rows,bank,protected)
+    trial_rows = identity.apply(rows,edits)
+    if edits:
+        metal = bounce_metal([r for r in trial_rows if r[1] not in context.SHELL])
+        trial,_ = transfer(source,shell,metal,trial_rows,protected)
+    else:
+        trial = base
+    audio,final,report = identity.decide(source,base,shell,rows,edits,trial,bank,previous,protected)
+    save(dest/'events.json',final)
+    save(dest/'audit.json',report)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return final
