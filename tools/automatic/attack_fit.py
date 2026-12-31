@@ -119,17 +119,22 @@ def _discount_short(hits, short):
 
 def detect(kit, clip):
     """Return local (offset ms, family, strength) for the M37 review API."""
+    return _detect(kit, clip, _pitch)
+
+
+def _pitch(model, low, scale):
+    raw, _ = _fit(model, strikes._target(low, 0, scale))
+    return strikes._combine([x for x in raw if x[1].startswith('tom-')], .06)
+
+
+def _detect(kit, clip, pitch_fit):
     if clip.shape != (15360, 2) or clip.dtype.kind != 'f' or not np.isfinite(clip).all():
         raise ValueError('Expected 320 ms of finite stereo float')
     low, high = strikes._features(clip)
     scale = max(np.linalg.norm(low), np.linalg.norm(high))
     if scale < 1e-7:
         return []
-    hits = []
-    if kit.pitch:
-        _, keys, matrix, gram = kit.pitch[0]
-        raw, _ = _fit((keys, matrix, gram), strikes._target(low, 0, scale))
-        hits = strikes._combine([x for x in raw if x[1].startswith('tom-')], .06)
+    hits = pitch_fit(kit.pitch[0][1:], low, scale) if kit.pitch else []
     if kit.detail:
         target = strikes._target(high, 1, scale)
         raw, residual = _fit(kit.detail, target)
