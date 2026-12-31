@@ -34,6 +34,14 @@ def _features(x):
 
 def prepare(bank, labels):
     """Average independent velocity shapes for each calibrated kit note."""
+    models = _models(bank, labels)
+    if not models:
+        raise ValueError('Need reference samples')
+    return models
+
+
+def _models(bank, labels):
+    """Return only bands with eligible reference samples."""
     for _, _, audio in bank.values():
         if audio.ndim != 2 or audio.shape[1] != 2 or not np.isfinite(audio[:7680]).all():
             raise ValueError('Expected finite stereo samples')
@@ -51,8 +59,6 @@ def prepare(bank, labels):
             level = np.linalg.norm(z)
             if level > scale*.035:
                 profiles.setdefault((i, n), []).append(z / level)
-    if not profiles:
-        raise ValueError('Need reference samples')
     models = []
     for i in (0, 1):
         keys, cols = [], []

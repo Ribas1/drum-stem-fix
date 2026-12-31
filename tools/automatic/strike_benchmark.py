@@ -71,10 +71,13 @@ def _scene(rng, sample, metal, index):
     return x
 
 
-def observations(bank, labels, cases, *, include_attack=False):
-    if include_attack:
+def observations(bank, labels, cases, *, include_attack=False, include_guard=False):
+    if include_guard:
+        from . import tom_guard
+        guard = tom_guard.prepare(bank, labels)
+    if include_guard or include_attack:
         from . import attack_fit
-        attack = attack_fit.prepare(bank, labels)
+        attack = guard.base if include_guard else attack_fit.prepare(bank, labels)
     old = wash.prepare(bank, labels)
     new = strikes.prepare(bank, labels)
     for kind, delay, x, truth in cases:
@@ -82,7 +85,9 @@ def observations(bank, labels, cases, *, include_attack=False):
         baseline = [(0, k, v) for k, v in scores.items()
                     if k not in ('kick', 'snare', 'unknown')]
         row = kind, delay, truth, baseline, strikes.detect(new, x)
-        yield row + (attack_fit.detect(attack, x),) if include_attack else row
+        if include_guard or include_attack:
+            row += (attack_fit.detect(attack, x),)
+        yield row + (tom_guard.detect(guard, x),) if include_guard else row
 
 
 def _matches(truth, predicted, tolerance):
@@ -106,9 +111,9 @@ def measure(rows, threshold=.15, tolerance=12, *, by_voice=False):
         raise ValueError('Expected finite nonnegative threshold and tolerance')
     result = defaultdict(Counter)
     for kind, delay, truth, *versions in rows:
-        if len(versions) not in (2, 3):
-            raise ValueError('Expected M36, M37 and optionally M38')
-        for version, candidates in zip(('M36', 'M37', 'M38'), versions):
+        if len(versions) not in (2, 3, 4):
+            raise ValueError('Expected M36 and M37, optionally followed by M38 and M39')
+        for version, candidates in zip(('M36', 'M37', 'M38', 'M39'), versions):
             found = [(t, name) for t, name, score in candidates if score > threshold]
             matches = _matches(truth, found, tolerance)
             if by_voice:
@@ -133,16 +138,18 @@ def measure(rows, threshold=.15, tolerance=12, *, by_voice=False):
     return dict(result)
 
 
-def run(seed=631, *, include_attack=False):
+def run(seed=631, *, include_attack=False, include_guard=False):
     bank, labels, sample = synthetic(seed)
     return measure(observations(bank, labels, trials(labels, sample, seed+1),
-                                include_attack=include_attack))
+                                include_attack=include_attack, include_guard=include_guard))
 
 
-def review_check(seed=65283, threshold=.30, *, use_attack=False):
+def review_check(seed=65283, threshold=.30, *, use_attack=False, use_guard=False):
     """Test omissions and protected intervals in a minute of irregular impulses."""
     bank, labels, sample = synthetic(seed)
-    if use_attack:
+    if use_guard:
+        from . import tom_guard as detector
+    elif use_attack:
         from . import attack_fit as detector
     else:
         detector = strikes
