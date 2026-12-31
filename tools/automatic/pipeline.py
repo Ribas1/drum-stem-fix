@@ -241,3 +241,24 @@ def rhythmic_cymbals(dest,source,base,shell,rows,labels,bounce_metal,protected=(
     save(dest/'audit.json',report)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return final
+
+
+def continuity(dest,source,base,shell,rows,labels,bounce_metal,protected=(),cases=()):
+    """M31. Build a song-local model and enforce listening regressions."""
+    from . import cymbal_continuity as model
+    from .cymbal_transfer import match as transfer
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    report = model.infer(source,shell,rows,labels,protected)
+    trial_rows = model.revise(rows,report)
+    trial = base
+    if any(r['new'] for r in report):
+        metal = bounce_metal([r for r in trial_rows if r[1] not in context.SHELL])
+        trial,_ = transfer(source,shell,metal,trial_rows,protected)
+    audio,final,log,checks = model.review(source,base,shell,trial,rows,report,cases)
+    save(dest/'events.json',final)
+    save(dest/'model.json',report)
+    save(dest/'audit.json',log)
+    save(dest/'regressions.json',checks)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return final
