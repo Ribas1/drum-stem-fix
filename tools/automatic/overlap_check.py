@@ -1,10 +1,10 @@
-"""Private matched-background checks for M34 and M35. No audio or MIDI output."""
+"""Private matched-background checks for M34 through M36. No audio or MIDI output."""
 from collections import Counter, defaultdict
 
 import numpy as np
 
 from . import instrument_audit as audit
-from . import overlap
+from . import overlap, wash
 from .voices import TOM
 
 
@@ -23,7 +23,7 @@ def _add(base, strike, offset, gain):
     return result
 
 
-def compare(bank, labels, velocity, backgrounds, threshold=.15):
+def compare(bank, labels, velocity, backgrounds, threshold=.15, *, include_wash=False):
     """Leave a whole velocity out. Backgrounds yield (condition, 320 ms stereo).
 
     Use one calibrated kit per call. Normalize the background to RMS 1 unless
@@ -34,6 +34,8 @@ def compare(bank, labels, velocity, backgrounds, threshold=.15):
     train = {k: v for k, v in bank.items() if k[1] != velocity}
     models = [('M34', audit.pooled, audit.ensemble(train, labels)),
               ('M35', overlap.recognize, overlap.prepare(train, labels))]
+    if include_wash:
+        models.append(('M36', wash.recognize, wash.prepare(train, labels)))
     quality = audit.reference_quality(train)
     families = {'tom': set(), 'cymbal': set()}
     strikes = []
@@ -88,3 +90,32 @@ def compare(bank, labels, velocity, backgrounds, threshold=.15):
     if not totals:
         raise ValueError('No backgrounds')
     return dict(totals)
+
+
+def reference_matches(bank, minimum=.995):
+    """Report highly correlated aligned references, including velocity reuse.
+
+    Keys are (note, velocity). A match can indicate an alias or an invalid
+    holdout. Inspect these before scoring. No labels are changed or dropped.
+    """
+    if not 0 < minimum <= 1:
+        raise ValueError('Expected correlation in (0, 1]')
+    keys, vectors = [], []
+    for key, (_, _, audio) in sorted(bank.items()):
+        if len(audio) < 7680:
+            continue
+        x = np.asarray(audio[:7680], dtype=float)
+        if x.shape != (7680, 2) or not np.isfinite(x).all():
+            raise ValueError('Expected finite stereo samples')
+        x = x - x.mean(axis=0)
+        norm = np.linalg.norm(x)
+        if norm < 1e-7:
+            continue
+        vectors.append(x.ravel() / norm)
+        keys.append(key)
+    if not keys:
+        return []
+    design = np.stack(vectors)
+    corr = np.clip(design @ design.T, -1., 1.)
+    return [(keys[i], keys[j], float(corr[i, j]))
+            for i, j in zip(*np.where(np.triu(abs(corr), 1) >= minimum - 1e-12))]

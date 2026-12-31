@@ -58,6 +58,11 @@ def recognize(models, clip):
     pre, post = map(features, np.split(clip, 2))
     if np.max(abs(clip[7680:])) < 1e-6:
         return {}, 0.
+    return fit_bands(models, pre, post)
+
+
+def fit_bands(models, pre, post):
+    """Fit selected M35 dictionaries to precomputed feature pairs."""
     targets = _normalize(list(_bands(post, pre)))
     for i, (before, after) in enumerate(zip(pre, post)):
         bg = np.median(np.linalg.norm(before.reshape(len(before), -1), axis=1))
