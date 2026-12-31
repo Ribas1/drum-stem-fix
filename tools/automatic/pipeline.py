@@ -222,3 +222,22 @@ def sequence_cymbals(dest,source,base,shell,rows,bank,bounce_metal,protected=())
     save(dest/'audit.json',report)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return final
+
+
+def rhythmic_cymbals(dest,source,base,shell,rows,labels,bounce_metal,protected=()):
+    """M30. Retain the frozen performance unless a rendered phrase improves."""
+    from . import cymbal_pulse as pulse
+    from .cymbal_transfer import match as transfer
+    dest = Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    groups = pulse.plan(source,rows,labels,protected)
+    trial_rows = pulse.update(rows,groups)
+    trial = base
+    if any(r['new'] for r in groups):
+        metal = bounce_metal([r for r in trial_rows if r[1] not in context.SHELL])
+        trial,_ = transfer(source,shell,metal,trial_rows,protected)
+    audio,final,report = pulse.review(source,base,shell,trial,rows,groups)
+    save(dest/'events.json',final)
+    save(dest/'audit.json',report)
+    wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
+    return final
