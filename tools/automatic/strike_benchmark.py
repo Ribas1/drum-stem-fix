@@ -144,10 +144,13 @@ def run(seed=631, *, include_attack=False, include_guard=False):
                                 include_attack=include_attack, include_guard=include_guard))
 
 
-def review_check(seed=65283, threshold=.30, *, use_attack=False, use_guard=False):
+def review_check(seed=65283, threshold=.30, *, use_attack=False, use_guard=False,
+                 use_calibration=False, make=synthetic):
     """Test omissions and protected intervals in a minute of irregular impulses."""
-    bank, labels, sample = synthetic(seed)
-    if use_guard:
+    bank, labels, sample = make(seed)
+    if use_calibration:
+        from . import calibration as detector
+    elif use_guard:
         from . import tom_guard as detector
     elif use_attack:
         from . import attack_fit as detector
@@ -184,9 +187,13 @@ def review_check(seed=65283, threshold=.30, *, use_attack=False, use_guard=False
         ms += int(rng.integers(100, 480))
 
     before, draft = source.copy(), rows.copy()
-    found, skipped = strikes.review(source, rows, labels, models,
-                                     threshold=threshold, protected=protected,
-                                     detector=detector.detect)
+    if use_calibration:
+        found, skipped = detector.review(source, rows, labels, models,
+                                         threshold=threshold, protected=protected)
+    else:
+        found, skipped = strikes.review(source, rows, labels, models,
+                                        threshold=threshold, protected=protected,
+                                        detector=detector.detect)
     if not np.array_equal(source, before) or rows != draft:
         raise AssertionError('Review changed the source or draft')
     if any(a-16 <= t <= b+16 for t, _, _ in found for a, b in protected):
