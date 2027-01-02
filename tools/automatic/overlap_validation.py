@@ -3,7 +3,7 @@ import numpy as np
 from . import kit_decomposition as kd
 
 
-def run(bank,seed=69142):
+def run(bank,seed=69142,*,independent=False):
     """Use irregular impulses, masked attacks, absences and shifted hypotheses."""
     rng=np.random.default_rng(seed)
     x=np.zeros((48000*42,2),dtype='f')
@@ -29,12 +29,16 @@ def run(bank,seed=69142):
     x/=max(1e-8,abs(x).max())
     result={}
     for name,y in [('clean',x),('compressed',.6*np.tanh(3*x)+rng.normal(0,.0007,x.shape))]:
-        a,m,h,c=kd.learn(y,rows)
-        e=kd.separate(a,m,h,rows)
+        if independent:
+            from .attack_review import inspect
+            e=inspect(y,rows)
+        else:
+            a,m,h,c=kd.learn(y,rows)
+            e=kd.separate(a,m,h,rows)
         data=[(tests[r['ms'],r['note']],r) for r in e if (r['ms'],r['note']) in tests]
         shifted=[abs(r['advance_ms']-d)<=10 for d,r in data if d]
         correct=[abs(r['advance_ms'])<=10 for d,r in data if d==0]
-        absent=[r['support']<.05 for d,r in data if d is None]
+        absent=[(r['contrast']<4 if independent else r['support']<.05) for d,r in data if d is None]
         result[name]={k:(sum(v),len(v)) for k,v in
                       [('shifted',shifted),('on_time',correct),('absent',absent)]}
     return result
