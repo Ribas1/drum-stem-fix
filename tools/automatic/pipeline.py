@@ -335,3 +335,35 @@ def render_rolls(dest, source, events, hits, other, isolated, protected=()):
     matched, report = match(source, other, isolated, groups)
     save(Path(dest)/'roll-expression.json', report)
     return matched, report
+
+
+def track_cymbals(dest,source,base,bed,rows,samples,labels,bounce,preserved=()):
+    """M57 offline kit pass. bounce receives non-kick/snare MIDI rows."""
+    from . import metal_track as mt
+    dest=Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    plans=mt.proposals(source,rows,mt.signatures(samples),labels,preserved)
+    save(dest/'tracks.json',plans)
+    variants={}
+    if plans:
+        for name in ('identified','anchor'):
+            notes=[]
+            choices=[]
+            for h in plans:
+                note=h['new'][0][1]
+                if name=='anchor':
+                    pool=[n for _,n,_ in h['old'] if labels.get(n)==h['voice']]
+                    note=max(sorted(set(pool)),key=pool.count)
+                notes.append(note)
+                choices.append(dict(h,new=[[t,note,v] for t,_,v in h['new']]))
+            proposed=mt.apply(rows,choices)
+            mt.validate(source,proposed)
+            variants[name]=(bounce([r for r in proposed if r[1] not in (36,38)]),notes)
+    result,chosen,report=mt.verify(source,base,bed,variants,plans)
+    final=mt.apply(rows,chosen)
+    mt.validate(source,final)
+    save(dest/'events.json',final)
+    save(dest/'decisions.json',report)
+    save(dest/'accepted.json',chosen)
+    wavfile.write(dest/'Matched.wav',48000,result.astype('f'))
+    return final
