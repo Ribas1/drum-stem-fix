@@ -12,6 +12,7 @@ from .transcription_audit import audit, features, shortlist
 from .performance import refine
 from .recover_performance import read_audio
 from .crash_detection import apply as detect_crashes
+from .roll_recovery import recover as recover_rolls
 
 
 def save(path, data):
@@ -45,13 +46,22 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
             events,preserved,crash_notes)
         save(dest/'crash-detection.json',hits)
     original = read_audio(dest/'draft/Original-Drums.wav')
+    events,rolls = recover_rolls(original,events,preserved)
+    save(dest/'roll-recovery.json',rolls)
     raw = features(original)
     clean_path = dest/'draft/Preclean-Drums.wav'
     clean = features(read_audio(clean_path)) if clean_path.exists() else raw
     save(dest/'audit.json',audit(raw,clean,events,articulation_model,preserved))
     save(dest/'listen.json',shortlist(raw,clean,hits,articulation_model,reviewed))
     save(dest/'events.json',events)
+    from .roll_expression import passages
+    locks = [(t-55,t+55) for t in preserved]
+    save(dest/'roll-groups.json',passages(original,events,rolls,locks))
     buses = bounce(dest,events)
+    if isinstance(buses,dict) and 'roll_buses' in buses:
+        other,isolated = buses['roll_buses']
+        shaped,_ = render_rolls(dest,original,events,rolls,other,isolated,locks)
+        wavfile.write(dest/'Roll-Drums.wav',48000,(other+shaped).astype('f'))
     if isinstance(buses,dict) and 'cymbal_buses' in buses:
         kit = buses['cymbal_buses']
         layers = list(kit['crashes']) if cymbal_bank else kit['crashes']
@@ -296,3 +306,17 @@ def phrase_audio(dest,source,base,shell,rows,groups,cases=(),protected=()):
     save(dest/'regressions.json',checks)
     wavfile.write(dest/'Matched.wav',48000,audio.astype('f'))
     return rows
+
+
+def render_rolls(dest, source, events, hits, other, isolated, protected=()):
+    """Finish an SD3 bounce from disjoint non-roll and roll buses.
+
+    Partition tom rows using roll_expression.passages before rendering.
+    All arrays must use the same timeline and level. The kit host owns
+    the export of MIDI and the rendering of both buses.
+    """
+    from .roll_expression import passages, match
+    groups = passages(source, events, hits, protected)
+    matched, report = match(source, other, isolated, groups)
+    save(Path(dest)/'roll-expression.json', report)
+    return matched, report

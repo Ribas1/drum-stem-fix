@@ -7,6 +7,7 @@ import numpy as np
 from scipy.io import wavfile
 
 from .crash_detection import apply as detect_crashes
+from .roll_recovery import recover as recover_rolls
 from .recovery import refine, timing_review, cymbal_review, tom_review
 
 
@@ -31,7 +32,8 @@ def recover(source, events, dest, *, clean=None, preserved=(), dynamics=True,
     hits = []
     if crash_notes is not None:
         rows,hits = detect_crashes(original,preclean,rows,preserved,crash_notes)
-    files = {'crash-detection':hits,'events':rows,'decisions':log,'timing-review':timing_review(rows),
+    rows,rolls = recover_rolls(original,rows,preserved)
+    files = {'roll-recovery':rolls,'crash-detection':hits,'events':rows,'decisions':log,'timing-review':timing_review(rows),
              'cymbal-review':cymbal_review(rows),'tom-review':tom_review(original,rows)}
     payload = {name:json.dumps(data,default=lambda n:n.item(),allow_nan=False)
                for name,data in files.items()}
