@@ -12,6 +12,7 @@ from .transcription_audit import audit, features, shortlist
 from .performance import refine
 from .recover_performance import read_audio
 from .crash_detection import apply as detect_crashes
+from .roll_recovery import recover as recover_rolls
 
 
 def save(path, data):
@@ -45,6 +46,8 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
             events,preserved,crash_notes)
         save(dest/'crash-detection.json',hits)
     original = read_audio(dest/'draft/Original-Drums.wav')
+    events,rolls = recover_rolls(original,events,preserved)
+    save(dest/'roll-recovery.json',rolls)
     raw = features(original)
     clean_path = dest/'draft/Preclean-Drums.wav'
     clean = features(read_audio(clean_path)) if clean_path.exists() else raw
