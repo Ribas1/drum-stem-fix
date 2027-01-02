@@ -13,6 +13,7 @@ from .performance import refine
 from .recover_performance import read_audio
 from .crash_detection import apply as detect_crashes
 from .roll_recovery import recover as recover_rolls
+from .tom_spill import apply as screen_toms
 
 
 def save(path, data):
@@ -21,7 +22,7 @@ def save(path, data):
 
 def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(49,49),
         preserved=(), articulation_model=None, reviewed=(), cymbal_bank=None,
-        source_cymbals=False):
+        source_cymbals=False, backing=None):
     """Run in a new directory. No prior song drafts or target files as inputs."""
     if source_cymbals and not cymbal_bank:
         raise ValueError('Source cymbals require a calibrated kit')
@@ -47,7 +48,10 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
         save(dest/'crash-detection.json',hits)
     original = read_audio(dest/'draft/Original-Drums.wav')
     events,rolls = recover_rolls(original,events,preserved)
+    events,rolls,report = screen_toms(original,backing,events,rolls)
     save(dest/'roll-recovery.json',rolls)
+    if backing is not None:
+        save(dest/'tom-spill.json',report)
     raw = features(original)
     clean_path = dest/'draft/Preclean-Drums.wav'
     clean = features(read_audio(clean_path)) if clean_path.exists() else raw
