@@ -9,6 +9,7 @@ from scipy.io import wavfile
 from .crash_detection import apply as detect_crashes
 from .roll_recovery import recover as recover_rolls
 from .tom_spill import apply as screen_toms
+from . import groove
 from .recovery import refine, timing_review, cymbal_review, tom_review
 
 
@@ -36,7 +37,9 @@ def recover(source, events, dest, *, clean=None, preserved=(), dynamics=True,
     rows,rolls = recover_rolls(original,rows,preserved)
     bed = None if backing is None else read_audio(backing)
     rows,rolls,report = screen_toms(original,bed,rows,rolls)
-    files = {'roll-recovery':rolls,'crash-detection':hits,'events':rows,'decisions':log,'timing-review':timing_review(rows),
+    prior = list(rows)
+    rows,edits = groove.recover(original,rows,preserved,dynamics=dynamics)
+    files = {'pre-groove':prior,'groove':edits,'roll-recovery':rolls,'crash-detection':hits,'events':rows,'decisions':log,'timing-review':timing_review(rows),
              'cymbal-review':cymbal_review(rows),'tom-review':tom_review(original,rows)}
     if backing is not None:
         files["tom-spill"] = report
