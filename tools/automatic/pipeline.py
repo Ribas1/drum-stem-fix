@@ -367,3 +367,26 @@ def track_cymbals(dest,source,base,bed,rows,samples,labels,bounce,preserved=()):
     save(dest/'accepted.json',chosen)
     wavfile.write(dest/'Matched.wav',48000,result.astype('f'))
     return final
+
+
+def match_phrase_voices(dest,source,base,shells,rows,spans,bank,labels,bounce,
+                        preserved=(),*,allow_family_changes=False):
+    """Match sound only. bounce renders the supplied cymbal event list."""
+    from . import phrase_voice as pv
+    dest=Path(dest)
+    dest.mkdir(parents=True,exist_ok=False)
+    plans=pv.plan(source,shells,rows,spans,bank,labels,preserved)
+    save(dest/'scores.json',plans)
+    buses={}
+    tags=['control','common','family','alternate']
+    if allow_family_changes:
+        tags.append('contrast')
+    if plans:
+        for tag in tags:
+            draft=pv.assign(rows,plans,labels,[tag]*len(plans))
+            buses[tag]=bounce([r for r in draft if r[1] not in pv.SHELL])
+    y,final,log=pv.select(source,base,shells,rows,plans,labels,buses)
+    save(dest/'decisions.json',log)
+    save(dest/'events.json',final)
+    wavfile.write(dest/'Matched.wav',48000,y.astype('f'))
+    return final
