@@ -1,7 +1,7 @@
 """Offline opt-in branch after match_phrase_voices. No baseline input."""
 from pathlib import Path
 from scipy.io import wavfile
-from . import guarded_mix, verification, performance_trial
+from . import guarded_mix, verification, performance_trial, attack_review
 from .pipeline import save
 from .cymbal_context import SHELL
 
@@ -13,7 +13,8 @@ def run(dest,source,base,fixed,rows,pads=(),*,checks=(),bank=None,bounce=None,sc
     y,blocks,evidence,counts=guarded_mix.refine(source,base,fixed,rows,pads)
     report=verification.compare(source,base,y,rows,checks)
     accepted=not any(r['worse'] for r in report)
-    save(dest/'analysis.json',dict(blocks=blocks,evidence=evidence,support=counts))
+    save(dest/'analysis.json',dict(blocks=blocks,evidence=evidence,support=counts,
+                                     independent=attack_review.inspect(source,rows)))
     save(dest/'checks.json',dict(accepted=accepted,results=report))
     save(dest/'events.json',rows)
     matched=y if accepted else base
