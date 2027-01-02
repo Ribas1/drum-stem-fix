@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.signal import find_peaks
 from .performance_match import envelopes
+from .roll_expression import infer
 from .recovery import TOMS, validate
 
 
@@ -59,15 +60,11 @@ def recover(source, events, preserved=(), protected=()):
             t = int(a-50+2*p-lag)
             if any(abs(u-t)<=22 for u in occupied):
                 continue
-            # Infer articulation from local body and attack, not a saved take.
-            def distance(j):
-                return abs((body[p]-stick[p])-(body[j]-stick[j]))
-            note = na if distance(left)<distance(right) else nb
-            delta = stick[p]-(stick[left]+stick[right])/2
-            velocity = int(np.clip(round((va+vb)/2+2*delta),1,127))
+            note,velocity,delta,similarity = infer(source,t,(a,na,va),(b,nb,vb))
             rows.append(row_type((t,note,velocity)))
             occupied.add(t)
             found.append(dict(ms=t,note=int(note),velocity=velocity,
+                              accent_db=delta,similarity=similarity,
                               anchors=[int(a),int(b)],spacing_ms=float(step)))
     validate(source,rows)
     return (sorted(rows,key=tuple) if found else rows),found
