@@ -14,6 +14,7 @@ from .recover_performance import read_audio
 from .crash_detection import apply as detect_crashes
 from .roll_recovery import recover as recover_rolls
 from .tom_spill import apply as screen_toms
+from . import groove
 
 
 def save(path, data):
@@ -52,6 +53,9 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
     save(dest/'roll-recovery.json',rolls)
     if backing is not None:
         save(dest/'tom-spill.json',report)
+    save(dest/'pre-groove.json',events)
+    events,edits = groove.recover(original,events,preserved)
+    save(dest/'groove.json',edits)
     raw = features(original)
     clean_path = dest/'draft/Preclean-Drums.wav'
     clean = features(read_audio(clean_path)) if clean_path.exists() else raw
@@ -62,6 +66,13 @@ def run(source, dest, transcribe, stereo_draft, bounce, finish, *, crash_notes=(
     locks = [(t-55,t+55) for t in preserved]
     save(dest/'roll-groups.json',passages(original,events,rolls,locks))
     buses = bounce(dest,events)
+    if isinstance(buses,dict) and 'groove_buses' in buses:
+        bed,control,trial = buses['groove_buses']
+        if bed.shape!=original.shape or not np.isfinite(bed).all():
+            raise ValueError('Invalid accompaniment bus')
+        shells,levels = groove.render(original,control,trial,events,edits)
+        save(dest/'groove-levels.json',levels)
+        wavfile.write(dest/'Groove-Drums.wav',48000,(bed+shells).astype('f'))
     if isinstance(buses,dict) and 'roll_buses' in buses:
         other,isolated = buses['roll_buses']
         shaped,_ = render_rolls(dest,original,events,rolls,other,isolated,locks)
