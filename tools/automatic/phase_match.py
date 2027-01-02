@@ -86,7 +86,7 @@ def tom_guard(source, previous, trial, start, times):
     return True
 
 
-def refine(source, previous, shell, rows, labels, bank, protected=()):
+def refine(source, previous, shell, rows, labels, bank, protected=(),capture=None):
     """Return a new mix and decisions. Input performance and audio are immutable."""
     validate(source, rows)
     for y in (previous, shell):
@@ -183,6 +183,7 @@ def refine(source, previous, shell, rows, labels, bank, protected=()):
                 test[offset:offset+len(trial)] = trial
                 if not tom_guard(source[region],out[region],test,lo,affected):
                     continue
+            if capture is not None: capture(group,s,trial-out[s])
             out[s] = trial
             decisions.append(dict(time=t, note=note, family=group, overlap=bool(near),
                                   before=before, after=after))

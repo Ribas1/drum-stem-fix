@@ -1,0 +1,87 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stem Fix · M79</title>
+<style>
+*{box-sizing:border-box}body{margin:5vh auto;padding:0 16px;max-width:695px;background:#10171a;color:#ecf4f3;font:16px/1.5 system-ui}header,output{color:#90dfc7;font-variant-numeric:tabular-nums}header{font-weight:700;font-size:12px;letter-spacing:2px}h1{font-size:30px;margin:6px 0 16px;letter-spacing:-.7px}section{border:1px solid #374849;border-radius:16px;background:#182427;margin:15px 0;padding:16px}label,small,p,a{color:#b4caca;font-size:14px}button,select{background:#233337;font:inherit;color:inherit;border:1px solid #4d6265;cursor:pointer;border-radius:10px;padding:11px 8px;min-width:0}select{width:100%;margin:5px 0 10px;color:white}button:hover,select:hover{border-color:#9eead4}button[aria-pressed=true],#go{background:#96e0cb;color:#092425}button{flex:1;font-weight:550}div{display:flex;align-items:center;gap:8px;margin:9px 0;flex-wrap:wrap}strong{font-size:20px;flex:auto}input{width:100%;accent-color:#90dfc7}#go{flex:1.75}summary{cursor:pointer}#guide{margin:6px 0}#switch button{min-width:75px}#vote{display:none}#error{color:#ffa991}
+</style>
+<header>STEM FIX　 /　 M79　 ·　 LISTENING ROOM</header>
+<h1>Compare the drum takes</h1>
+<label>Passage<select id="clip"></select></label>
+<p id="guide"></p>
+<section><div><strong id="now">Original → M51 → M79</strong><output id="time">0.00 s</output></div>
+<input aria-label="Clip position" id="seek" type="range" min="0" max="5.599" step=".001" value="0">
+<div><button id="go">Play comparison</button><button id="restart">Restart</button><button id="mix">Drums only ⇄</button></div>
+<label>Repeat<select id="loop"></select></label>
+<div id="switch"></div>
+<div><button id="auto">Auto repeat</button><button id="blind">Blind A/B</button></div>
+<div id="vote"><button>Prefer A</button><button>Prefer B</button><button>Tie</button></div>
+<small id="result"></small><small id="error"></small></section>
+<details id="details"><summary>How to listen</summary>
+<p>Each pass lasts 5.6 seconds. Tap a take to hold it at the same point. Press Space to pause. Blind A/B randomizes M62 and M79 on changed clips. On unchanged clips it compares M51 and M62. Your choice is displayed here only.</p>
+<p>The three earlier passages include experiments in the Repeat menu. M51 tone transfers the average high-frequency balance. M51 bed uses the saved crash on Song 1 and an estimated residual on Songs 2 and 3. M51 dynamics follows its level contour. M58 omits M62’s later corrections.</p>
+<p>¹ Only the named M66 corrections are active on top of M62. The other instruments remain audible. These tests are separate from automatic processing.</p></details>
+<p>M51 remains the listening baseline. <a href="../five.html">Previous five-way comparison</a></p>
+<script>
+const $=id=>document.getElementById(id),L=5.6
+let ctx,clips,c,mix=0,live,offset=0,seq=[],idx=0,blind=null,token=0,cache={},pending=false
+const name=k=>blind&&blind.includes(k)?'Take '+(blind.indexOf(k)?'B':'A'):k
+function pos(){return live?(ctx.currentTime-live.start+live.at)%(L*seq.length):offset}
+function stop(){token++;pending=false;if(live){let t=ctx.currentTime;live.gain.gain.setTargetAtTime(0,t,.002);live.s.stop(t+.014);live=null}}
+function paint(){
+ if(!seq.length)return
+ let p=pos(),i=Math.floor(p/L)%seq.length
+ $('now').textContent=pending?'Loading…':!live&&!offset?seq.map(name).join(' → '):name(seq[i])
+ $('seek').value=p%L;$('time').textContent=(p%L).toFixed(2)+' s'
+ $('go').textContent=live?'Pause':pending?'Cancel':offset?'Resume':'Play comparison'
+ for(let b of $('switch').children)b.setAttribute('aria-pressed',!!live&&b.textContent===name(seq[i]))
+ $('auto').setAttribute('aria-pressed',seq.length>1)
+}
+async function play(at){
+ stop();const stamp=token;pending=true;offset=at;paint();$('error').textContent=''
+ try{
+ ctx??=new AudioContext();await ctx.resume();if(stamp!==token)return
+ const urls=seq.map(n=>c.id+'-'+mix+'-'+c.names.indexOf(n)+'.wav')
+ const files=await Promise.all(urls.map(url=>cache[url]??=fetch(url).then(r=>{if(!r.ok)throw Error(url);return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b))))
+ if(stamp!==token)return
+ const len=Math.round(ctx.sampleRate*L),b=ctx.createBuffer(2,len*files.length,ctx.sampleRate)
+ files.forEach((f,i)=>{for(let j=0;j<2;j++)b.getChannelData(j).set(f.getChannelData(j).subarray(0,len),i*len)})
+ const s=ctx.createBufferSource(),gain=ctx.createGain(),start=ctx.currentTime
+ s.buffer=b;s.loop=true;s.connect(gain);gain.connect(ctx.destination)
+ gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(1,start+.006)
+ s.start(start,at%b.duration);live={s,gain,start,at};pending=false;paint()
+ }catch(e){if(token===stamp){pending=false;cache={};$('error').textContent='Audio failed to load. Press Play to retry.';paint()}}
+}
+function cycle(){return JSON.parse($('loop').value)}
+function menu(){
+ const groups=blind?[['Original',...blind],blind]:[['Original','M51','M79'],['Original','M62','M79'],['M62','M79'],['M51','M79'],['Original','M79']]
+ if(c.review&&!blind){
+ groups.push(['Original','M51','M57','M62','M66'])
+ for(let n of c.names.slice(4))groups.push(['Original',n.startsWith('M57 +')?'M57':'M62',n])
+ }
+ $('loop').replaceChildren(...groups.map(a=>new Option(a.map(name).join(' → '),JSON.stringify(a))))
+ $('loop').onchange=()=>{seq=cycle();play(0)}
+ $('loop').selectedIndex=0;seq=cycle();buttons();paint()
+}
+function buttons(){
+ let keys=blind?['Original',...blind]:[...new Set(['Original','M51','M62','M79',...cycle()])]
+ $('switch').replaceChildren(...keys.map(k=>{let b=document.createElement('button');b.textContent=name(k);b.onclick=()=>{let p=pos()%L;seq=[k];play(p)};return b}))
+}
+function setBlind(value){
+ const running=live||pending;stop();offset=0;blind=value
+ $('blind').textContent=blind?'Reveal':'Blind A/B';$('vote').style.display=blind?'flex':'none'
+ $('guide').textContent=blind?'Compare A and B against the original.':c.review?(c.changed?'Earlier listening passage. Use Repeat for the isolated tests.':'M79 retained M62 here. Use Repeat to isolate the earlier changes.'):'Automatically selected for the largest accepted cymbal change in this song.'
+ menu();if(running)play(0)
+}
+$('blind').onclick=()=>{if(blind){reveal('');return}
+ $('result').textContent='';let a=c.changed?['M62','M79']:['M51','M62'];setBlind(Math.random()<.5?a:a.reverse())}
+function reveal(choice){$('result').textContent=(choice?choice+' · ':'')+'A was '+blind[0]+' and B was '+blind[1]+'.';setBlind(null)}
+for(const b of $('vote').children)b.onclick=()=>reveal(b.textContent)
+$('clip').onchange=()=>{cache={};c=clips[+$('clip').value];$('result').textContent='';setBlind(null)}
+$('loop').addEventListener('change',()=>buttons())
+$('go').onclick=()=>{if(live||pending){offset=pos();stop();paint()}else play(offset)}
+$('restart').onclick=()=>play(0)
+$('auto').onclick=()=>{seq=cycle();play(0)}
+$('mix').onclick=()=>{mix=1-mix;$('mix').textContent=mix?'In the mix ⇄':'Drums only ⇄';if(live||pending)play(pos())}
+$('seek').oninput=()=>{offset=Math.floor(pos()/L)*L+ +$('seek').value;if(live||pending)play(offset);else paint()}
+document.onkeydown=e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','SELECT','SUMMARY'].includes(e.target.tagName)){e.preventDefault();$('go').click()}}
+fetch('clips.json').then(r=>r.json()).then(data=>{clips=data;clips.forEach((x,i)=>$('clip').add(new Option((x.review?'Review · ':'')+x.label,i)));$('clip').onchange();setInterval(paint,40)}).catch(()=>$('error').textContent='Could not load clips. Reload this page.')
+</script></html>
